@@ -172,8 +172,8 @@ jobs:
           PY
 
       # A pinned, hash-checked ps5-pkgkit release builds the PS5 package from the same app folder.
-      # ps5-pkgkit v0.2.1 builds free Games-area apps only (applicationCategoryType 0); an app of
-      # another category keeps its folder ZIP and the package step reports that it was skipped.
+      # ps5-pkgkit v0.3.0 builds free Games-area and Media-area apps (applicationCategoryType 0 or
+      # 65536); a title of another category keeps its folder ZIP and the step reports the skip.
       - name: Build and verify the PS5 package
         shell: bash
         run: |
@@ -184,14 +184,14 @@ jobs:
 
           with open(sys.argv[1], encoding="utf-8") as stream:
               app = json.load(stream)
-          print(app.get("applicationCategoryType") == 0 and app.get("applicationDrmType") == "free")
+          print(app.get("applicationCategoryType") in (0, 65536) and app.get("applicationDrmType") == "free")
           ' "$source_dir/sce_sys/param.json")
           if [[ $supported != True ]]; then
-            echo "::notice title=PS5 package::ps5-pkgkit v0.2.1 builds free Games-area apps only. Skipping the PKG for this app."
+            echo "::notice title=PS5 package::ps5-pkgkit v0.3.0 builds free Games-area and Media-area apps only. Skipping the PKG for this app."
             exit 0
           fi
           python -m pip install --no-index --no-deps --require-hashes \
-            'https://github.com/BlackBearRevived/ps5-pkgkit/releases/download/v0.2.1/ps5_pkgkit-0.2.1-py3-none-any.whl#sha256=a6cf8633a91871dcb828246d8c8720aec19f279263602dd1b02ec5bbd7333d0d'
+            'https://github.com/BlackBearRevived/ps5-pkgkit/releases/download/v0.3.0/ps5_pkgkit-0.3.0-py3-none-any.whl#sha256=71e087cb516503c3c47d255d7be665dfa4f9c858c8f47d78ad41b41f08c49759'
           ps5-pkgkit build "$source_dir" -o "$source_dir.pkg" --level fast
           ps5-pkgkit verify "$source_dir.pkg"
           echo "PKG_BUILT=1" >> "$GITHUB_ENV"
