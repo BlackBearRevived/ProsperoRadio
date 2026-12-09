@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/blackbearreloaded/ProsperoRadio/actions/workflows/tooling.yml"><img src="https://github.com/blackbearreloaded/ProsperoRadio/actions/workflows/tooling.yml/badge.svg" alt="Build"></a>
-  <a href="https://github.com/blackbearreloaded/ProsperoRadio/releases/latest"><img src="https://img.shields.io/github/v/release/blackbearreloaded/ProsperoRadio?display_name=tag" alt="Latest release"></a>
+  <a href="https://github.com/BlackBearRevived/ProsperoRadio/actions/workflows/tooling.yml"><img src="https://github.com/BlackBearRevived/ProsperoRadio/actions/workflows/tooling.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/BlackBearRevived/ProsperoRadio/releases/latest"><img src="https://img.shields.io/github/v/release/BlackBearRevived/ProsperoRadio?display_name=tag" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg" alt="GPL-3.0-or-later"></a>
 </p>
 
@@ -33,7 +33,7 @@ The picture shows ProsperoRadio running on a PlayStation 5 with a station on air
 - Keep the catalogue and favourites fast and persistent in SQLite under
   `/data/prosperoradio`, with atomic refreshes and Radio Browser mirror failover.
 - Use a controller-first OpenGL interface built on
-  [ps5-homebrew-ui](https://github.com/blackbearreloaded/ps5-homebrew-ui):
+  [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui):
   a Now Playing view with a visualizer, a letter rail on every station list,
   sound controls (volume, bass, treble, balance), PS5 text input, and station
   names in every script.
@@ -41,7 +41,7 @@ The picture shows ProsperoRadio running on a PlayStation 5 with a station on air
 ## Project foundations
 
 > [!IMPORTANT]
-> **Built on the [PS5 Native App Boilerplate](https://github.com/blackbearreloaded/ps5-native-app-boilerplate).**
+> **Built on the [PS5 Native App Boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate).**
 > ProsperoRadio preserves the template's modern C++20 structure, `.hpp` interfaces,
 > reproducible runtime, FSELF tooling, tests, deployment flow, and release
 > automation.
@@ -57,10 +57,10 @@ The picture shows ProsperoRadio running on a PlayStation 5 with a station on air
 > [`src/elevation/README.md`](src/elevation/README.md).
 
 > [!IMPORTANT]
-> **The interface is built on [ps5-homebrew-ui](https://github.com/blackbearreloaded/ps5-homebrew-ui).**
+> **The interface is built on [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui).**
 > The kit is a build dependency, not part of this repository: the build
 > fetches a pinned commit of it, the pinned
-> [ps5-opengl](https://github.com/blackbearreloaded/ps5-opengl) SDK and the
+> [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl) SDK and the
 > pinned HarfBuzz source into `.deps/`. See [`ui-kit/README.md`](ui-kit/README.md).
 
 | Identity | Value |
@@ -145,7 +145,7 @@ dist/PPSA99001/
 
 Releases are that folder as one file, `PPSA99001.zip`, with its `SHA256SUMS`.
 A release ZIP built by the workflow can be checked with
-`gh attestation verify PPSA99001.zip -R blackbearreloaded/ProsperoRadio` (GitHub CLI); this covers
+`gh attestation verify PPSA99001.zip -R BlackBearRevived/ProsperoRadio` (GitHub CLI); this covers
 releases built by GitHub Actions from now on, not earlier ones.
 A release is made by pushing the version tag: the workflow builds, attests and publishes both
 files, and nothing is attached by hand. It creates the release, or adds the files to one that
@@ -214,7 +214,7 @@ instead, and the manual steps below still work.
 
 1. Fully close ProsperoRadio.
 2. From the
-   [latest release](https://github.com/blackbearreloaded/ProsperoRadio/releases/latest),
+   [latest release](https://github.com/BlackBearRevived/ProsperoRadio/releases/latest),
    download `PPSA99001.zip`.
 3. Extract it locally, then upload the entire `PPSA99001/` folder over FTP so
    its destination is `/data/homebrew/PPSA99001/`, and wait for the transfer to

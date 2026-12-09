@@ -1,7 +1,7 @@
 # The interface kit
 
 ProsperoRadio's interface is built on
-[ps5-homebrew-ui](https://github.com/blackbearreloaded/ps5-homebrew-ui). The
+[ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui). The
 kit is not kept in this repository: `tools/prepare-ui-kit.sh` fetches the
 commit pinned in that script during the build and stages what the app uses
 under `.deps/ui-kit/stage`.
