@@ -218,9 +218,10 @@ class ToolTests(unittest.TestCase):
         self.assertIn('sha256sum "$TITLE_ID.zip" > SHA256SUMS', workflow)
         self.assertIn("dist/${{ env.TITLE_ID }}.zip", workflow)
         self.assertIn("dist/SHA256SUMS", workflow)
-        self.assertIn("Expected one app-folder ZIP and SHA256SUMS", workflow)
+        self.assertIn("Expected one app-folder ZIP, at most one PKG and SHA256SUMS", workflow)
         self.assertIn("sha256sum -c SHA256SUMS", workflow)
-        self.assertIn('assets=("release/$ARCHIVE" "release/$CHECKSUM")', workflow)
+        self.assertIn('assets=("release/$ARCHIVE")', workflow)
+        self.assertIn('assets+=("release/$CHECKSUM")', workflow)
         # The release job creates a release, or fills one that has no ZIP; it never replaces,
         # deletes or rewrites anything on a release that exists.
         for forbidden in ("--clobber", "delete-asset", "gh release edit"):
@@ -236,7 +237,7 @@ class ToolTests(unittest.TestCase):
 
     def test_release_zip_is_attested_before_upload(self):
         workflow = (ROOT / ".github/workflows/tooling.yml").read_text(encoding="utf-8")
-        # The finished ZIP, and only the ZIP, is attested before it is uploaded: pinned action,
+        # The finished ZIP, and the PKG when one is built, is attested before it is uploaded: pinned action,
         # never for a pull request or in a private repository.
         attest = workflow.index("- name: Attest the release ZIP")
         upload = workflow.index("- name: Upload build")
