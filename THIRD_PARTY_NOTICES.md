@@ -5,7 +5,7 @@
 ProsperoRadio acknowledges the open-source projects and public services that made
 the application possible:
 
-- **Platform and packaging:** [PS5 Native App Boilerplate](https://github.com/blackbearreloaded/ps5-native-app-boilerplate)
+- **Platform and packaging:** [PS5 Native App Boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate)
   (GPL-3.0-or-later), [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk)
   v0.42, [PacBrew](https://github.com/ps5-payload-dev/pacbrew-repo) v0.40.2, and
   [SharpProspero](https://github.com/SvenGDK/SharpProspero) by SvenGDK
@@ -25,8 +25,8 @@ the application possible:
   helper unpacks releases with [miniz 3.0.2](https://github.com/richgel999/miniz)
   (MIT, `third_party/miniz/`, licence in the package as `licenses/miniz-MIT.txt`).
 - **Application stack:** [Radio Browser](https://www.radio-browser.info/),
-  [ps5-homebrew-ui](https://github.com/blackbearreloaded/ps5-homebrew-ui)
-  (GPL-3.0-or-later) on the [ps5-opengl](https://github.com/blackbearreloaded/ps5-opengl) SDK,
+  [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui)
+  (GPL-3.0-or-later) on the [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl) SDK,
   [HarfBuzz 12.3.2](https://github.com/harfbuzz/harfbuzz) (MIT),
   [stb_truetype](https://github.com/nothings/stb) (MIT),
   [libcurl 8.18.0](https://curl.se/) (curl licence) with
