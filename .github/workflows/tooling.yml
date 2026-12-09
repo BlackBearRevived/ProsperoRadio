@@ -171,8 +171,40 @@ jobs:
               print(f"{sys.argv[1]}: {len(z.infolist())} entries, all 0777")
           PY
 
+      # A pinned, hash-checked ps5-pkgkit release builds the PS5 package from the same app folder.
+      # ps5-pkgkit v0.2.1 builds free Games-area apps only (applicationCategoryType 0); an app of
+      # another category keeps its folder ZIP and the package step reports that it was skipped.
+      - name: Build and verify the PS5 package
+        shell: bash
+        run: |
+          source_dir="dist/$TITLE_ID"
+          supported=$(python3 -c '
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              app = json.load(stream)
+          print(app.get("applicationCategoryType") == 0 and app.get("applicationDrmType") == "free")
+          ' "$source_dir/sce_sys/param.json")
+          if [[ $supported != True ]]; then
+            echo "::notice title=PS5 package::ps5-pkgkit v0.2.1 builds free Games-area apps only. Skipping the PKG for this app."
+            exit 0
+          fi
+          python -m pip install --no-index --no-deps --require-hashes \
+            'https://github.com/BlackBearRevived/ps5-pkgkit/releases/download/v0.2.1/ps5_pkgkit-0.2.1-py3-none-any.whl#sha256=a6cf8633a91871dcb828246d8c8720aec19f279263602dd1b02ec5bbd7333d0d'
+          ps5-pkgkit build "$source_dir" -o "$source_dir.pkg" --level fast
+          ps5-pkgkit verify "$source_dir.pkg"
+          echo "PKG_BUILT=1" >> "$GITHUB_ENV"
+
       - name: Write release checksums
-        run: cd dist && sha256sum "$TITLE_ID.zip" > SHA256SUMS
+        run: |
+          cd dist
+          if [[ ${PKG_BUILT:-0} == 1 ]]; then
+            sha256sum "$TITLE_ID.zip" "$TITLE_ID.pkg" > SHA256SUMS
+          else
+            sha256sum "$TITLE_ID.zip" > SHA256SUMS
+          fi
+          cat SHA256SUMS
 
       # Signed provenance: this ZIP was built by this workflow from this commit. Anyone can check a
       # downloaded copy with `gh attestation verify <file> -R <owner>/<repo>`. Not for pull requests
@@ -183,12 +215,19 @@ jobs:
         with:
           subject-path: dist/${{ env.TITLE_ID }}.zip
 
+      - name: Attest the release PKG
+        if: github.event_name != 'pull_request' && !github.event.repository.private && env.PKG_BUILT == '1'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/${{ env.TITLE_ID }}.pkg
+
       - name: Upload build
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ steps.label.outputs.artifact }}
           path: |
             dist/${{ env.TITLE_ID }}.zip
+            dist/${{ env.TITLE_ID }}.pkg
             dist/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
@@ -222,24 +261,29 @@ jobs:
           mapfile -d '' files < <(find . -type f -print0)
           shopt -s nullglob
           archives=(PPSA*.zip)
-          if (( ${#files[@]} != 2 || ${#archives[@]} != 1 )) || [[ ! -f SHA256SUMS ]]; then
-            echo "Expected one app-folder ZIP and SHA256SUMS at the artifact root." >&2
+          packages=(PPSA*.pkg)
+          if (( ${#archives[@]} != 1 || ${#packages[@]} > 1 || ${#files[@]} != 1 + ${#archives[@]} + ${#packages[@]} )) || [[ ! -f SHA256SUMS ]]; then
+            echo "Expected one app-folder ZIP, at most one PKG and SHA256SUMS at the artifact root." >&2
             exit 1
           fi
           sha256sum -c SHA256SUMS
           unzip -t "${archives[0]}"
           echo "archive=${archives[0]}" >> "$GITHUB_OUTPUT"
+          echo "package=${packages[0]:-}" >> "$GITHUB_OUTPUT"
           echo "checksum=SHA256SUMS" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           ARCHIVE: ${{ steps.package.outputs.archive }}
+          PACKAGE: ${{ steps.package.outputs.package }}
           CHECKSUM: ${{ steps.package.outputs.checksum }}
         shell: bash
         run: |
           set -euo pipefail
-          assets=("release/$ARCHIVE" "release/$CHECKSUM")
+          assets=("release/$ARCHIVE")
+          if [[ -n $PACKAGE ]]; then assets+=("release/$PACKAGE"); fi
+          assets+=("release/$CHECKSUM")
           TAG=$GITHUB_REF_NAME
           # CI is the source of truth for release files: create the release, or fill one that
           # has no ZIP yet, and never replace a ZIP that is already published.
@@ -258,5 +302,5 @@ jobs:
               exit 0
             fi
           done <<< "$existing"
-          # Notes written in advance, or a draft: add the two files, leave title and notes alone.
+          # Notes written in advance, or a draft: add the files, leave title and notes alone.
           gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY"
