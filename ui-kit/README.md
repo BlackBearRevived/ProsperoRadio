@@ -2,9 +2,9 @@
 
 ProsperoRadio's interface is built on
 [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui). The
-kit is not kept in this repository: `tools/prepare-ui-kit.sh` fetches the
-commit pinned in that script during the build and stages what the app uses
-under `.deps/ui-kit/stage`.
+kit is not kept in this repository: its commit is the `ps5-homebrew-ui` entry
+of `deps.json`, and `tools/prepare-ui-kit.sh` fetches it during the build and
+stages what the app uses under `.deps/ui-kit/stage`.
 
 | Here | What it is |
 | --- | --- |
@@ -13,5 +13,6 @@ under `.deps/ui-kit/stage`.
 | `patches/` | Patches applied to the staged kit sources (the upload of the font atlas rows the text engine drew) |
 
 To build against a kit checkout of your own, set `UI_KIT_DIR` to it. To move
-to a newer kit, change the commit in `tools/prepare-ui-kit.sh`, rebuild, and
-run the console scripts in `tests/console`.
+to a newer kit, run `make deps-update NAME=ps5-homebrew-ui` (the weekly
+dependency workflow proposes it too), rebuild, and run the console scripts in
+`tests/console`.

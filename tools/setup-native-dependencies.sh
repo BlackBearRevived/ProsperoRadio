@@ -1,35 +1,38 @@
 #!/usr/bin/env bash
-# ps5-native-app-boilerplate - Linux/WSL native dependency bootstrapper.
+# ProsperoRadio - Linux/WSL native dependency bootstrapper.
 # Copyright (C) 2026 BlackBearReloaded
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Fetches the public PS5 payload SDK and static zlib into the ignored cache.
+# Places the PS5 payload SDK, the zlib source and the HarfBuzz source pinned in
+# deps.json (tools/deps.py fetches and verifies them) and builds static zlib.
 
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+deps="$root/tools/deps.py"
 cache="$root/.deps/native"
-sdk="$cache/ps5-payload-sdk"
 zlib_directory="$cache/zlib"
 zlib_root="$zlib_directory/root"
-zlib_version="1.3.2"
-zlib_source="$zlib_directory/zlib-$zlib_version"
-zlib_archive="$zlib_directory/zlib-$zlib_version.tar.gz"
-zlib_stamp="$zlib_root/.source-version"
-sdk_url="https://github.com/ps5-payload-dev/sdk/releases/download/v0.42/ps5-payload-sdk.zip"
-sdk_hash="8cfbc7cd5811e719eb4f0c47eea668d3dc7b40bc8ab11c4a5031d40c23ec02da"
-zlib_url="https://github.com/madler/zlib/releases/download/v$zlib_version/zlib-$zlib_version.tar.gz"
-zlib_hash="bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16"
+zlib_stamp="$zlib_root/.source-sha256"
 skip_sdk=false
 
-if [[ ${1:-} == "--skip-sdk" ]]; then
-    skip_sdk=true
-elif [[ $# -ne 0 ]]; then
-    echo "usage: tools/setup-native-dependencies.sh [--skip-sdk]" >&2
-    exit 2
-fi
+case "$#:${1:-}" in
+    0:) ;;
+    1:--skip-sdk) skip_sdk=true ;;
+    *) echo "usage: tools/setup-native-dependencies.sh [--skip-sdk]" >&2; exit 2 ;;
+esac
 
-for command in wget unzip sha256sum tar make; do
+command -v python3 >/dev/null || { echo "missing required command: python3" >&2; exit 2; }
+zlib_archive=$(python3 "$deps" fetch --print zlib)
+# HarfBuzz is compiled into the app from its single-file source
+# (src/third_party/harfbuzz): only src/ and the licence are placed.
+harfbuzz=$(python3 "$deps" fetch --print harfbuzz)
+[[ -f $harfbuzz/src/harfbuzz.cc ]] || {
+    echo "the pinned HarfBuzz source is incomplete: $harfbuzz" >&2
+    exit 2
+}
+
+for command in tar make; do
     command -v "$command" >/dev/null || {
         echo "missing required command: $command" >&2
         exit 2
@@ -43,37 +46,30 @@ ranlib=$(command -v llvm-ranlib-18 || command -v llvm-ranlib || command -v ranli
     exit 2
 }
 
-mkdir -p "$cache"
-if ! $skip_sdk && [[ ! -x "$sdk/bin/prospero-lld" ]]; then
-    archive="$cache/ps5-payload-sdk.zip"
-    temporary="$archive.download"
-    wget -q "$sdk_url" -O "$temporary"
-    printf '%s  %s\n' "$sdk_hash" "$temporary" | sha256sum --check --strict
-    mv "$temporary" "$archive"
-    unzip -q -o "$archive" -d "$cache"
-fi
-if ! $skip_sdk && [[ ! -x "$sdk/bin/prospero-lld" || ! -d "$sdk/target/include" ]]; then
-    echo "the pinned PS5 payload SDK is incomplete" >&2
-    exit 2
+sdk=""
+if ! $skip_sdk; then
+    sdk=$(python3 "$deps" fetch --print ps5-payload-sdk)
+    [[ -x "$sdk/bin/prospero-lld" && -d "$sdk/target/include" ]] || {
+        echo "the pinned PS5 payload SDK is incomplete: $sdk" >&2
+        exit 2
+    }
 fi
 
+mkdir -p "$zlib_directory"
+# Several targets of a parallel make run this script at once; one builds zlib.
+if command -v flock >/dev/null; then
+    exec {lock}>"$zlib_directory/.build.lock"
+    flock "$lock"
+fi
+zlib_hash=$(python3 "$deps" get zlib sha256)
 zlib_library=$(find "$zlib_root" -type f -name libz.a -print -quit 2>/dev/null || true)
 if [[ -z $zlib_library || ! -f $zlib_root/usr/include/zlib.h ||
-    ! -f $zlib_stamp || $(<"$zlib_stamp") != "$zlib_version" ]]; then
-    echo "==> [deps] Building pinned zlib $zlib_version from source" >&2
-    mkdir -p "$zlib_directory"
-    if [[ -f $zlib_archive ]] &&
-        ! printf '%s  %s\n' "$zlib_hash" "$zlib_archive" |
-            sha256sum --check --strict >/dev/null 2>&1; then
-        rm -f -- "$zlib_archive"
-    fi
-    if [[ ! -f $zlib_archive ]]; then
-        wget -q "$zlib_url" -O "$zlib_archive.download"
-        mv "$zlib_archive.download" "$zlib_archive"
-    fi
-    printf '%s  %s\n' "$zlib_hash" "$zlib_archive" | sha256sum --check --strict >/dev/null
-    rm -rf -- "$zlib_source" "$zlib_root"
-    tar -xzf "$zlib_archive" -C "$zlib_directory"
+    ! -f $zlib_stamp || $(<"$zlib_stamp") != "$zlib_hash" ]]; then
+    echo "==> [deps] Building pinned zlib from ${zlib_archive##*/}" >&2
+    zlib_source=$(mktemp -d "$zlib_directory/.source.XXXXXX")
+    trap 'rm -rf -- "$zlib_source"' EXIT
+    rm -rf -- "$zlib_root"
+    tar -xzf "$zlib_archive" -C "$zlib_source" --strip-components=1
     mkdir -p "$zlib_root"
     jobs=${BUILD_JOBS:-$(nproc 2>/dev/null || printf '2')}
     (
@@ -82,7 +78,7 @@ if [[ -z $zlib_library || ! -f $zlib_root/usr/include/zlib.h ||
         make -j "$jobs" CC="$compiler" AR="$archiver" RANLIB="$ranlib"
         make DESTDIR="$zlib_root" install
     ) >"$zlib_directory/build.log"
-    printf '%s\n' "$zlib_version" >"$zlib_stamp"
+    printf '%s\n' "$zlib_hash" >"$zlib_stamp"
     zlib_library=$(find "$zlib_root" -type f -name libz.a -print -quit 2>/dev/null || true)
 fi
 if [[ -z $zlib_library ]]; then

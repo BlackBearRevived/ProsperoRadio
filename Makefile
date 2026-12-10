@@ -43,7 +43,7 @@ OPENGL_SDK := .deps/ps5-opengl/current
 APP_DEFINITIONS += SDL_MAIN_HANDLED SDL_STATIC_LIB USING_GENERATED_CONFIG_H GL_GLEXT_PROTOTYPES=1
 UI_KIT := .deps/ui-kit/stage
 APP_INCLUDE_PATHS += include src $(UI_KIT)/src vendor/ps5/sdl/include vendor/ps5/sdl/include/SDL2 $(OPENGL_SDK)/include
-APP_INCLUDE_PATHS += .deps/harfbuzz-12.3.2/src vendor/stb
+APP_INCLUDE_PATHS += .deps/native/harfbuzz/src vendor/stb
 # The OpenGL link group brings the C++ runtime (libc++, libc++abi, libunwind).
 APP_STATIC_ARCHIVES += vendor/ps5/sdl/lib/libSDL2.a .deps/ps5-opengl/libps5opengl-group.a
 APP_IMPORT_STUBS += vendor/ps5/sdk/stubs/libSceOpusDec_stub.a vendor/ps5/sdk/stubs/libSceOpusCeltDec_stub.a \
@@ -56,7 +56,7 @@ PACBREW_PACKAGES += libcurl
 
 HOST_UNIT_TEST := build/tests/radio_text_tests
 
-.PHONY: all app build init doctor test test-deps test-unit test-integration libc deps pacbrew pacbrew-list assets-check format format-check tidy lint check deploy undeploy clean distclean help
+.PHONY: all app build init doctor test test-deps test-unit test-integration libc deps deps-all deps-verify deps-outdated deps-update deps-bundle pacbrew pacbrew-list assets-check format format-check tidy lint check deploy undeploy clean distclean help
 
 all: app
 build: app
@@ -100,10 +100,31 @@ test-integration:
 	@python3 -m unittest discover -s tests -p 'test_*.py' -v
 	@bash tools/run-radio-checks.sh
 
+# Every pin is in deps.json; tools/deps.py and docs/DEPENDENCIES.md explain the rest.
 deps: test-deps
 	@printf '%s\n' '==> [deps] Fetching declared native dependencies'
 	@bash tools/setup-native-dependencies.sh
 	@bash tools/setup-pacbrew-dependencies.sh --environment
+	@python3 tools/deps.py fetch --group native --group opengl >/dev/null
+
+deps-all:
+	@printf '%s\n' '==> [deps] Fetching every entry of deps.json'
+	@python3 tools/deps.py fetch
+
+deps-verify:
+	@python3 tools/deps.py verify
+
+deps-outdated:
+	@python3 tools/deps.py outdated
+
+# make deps-update NAME=<entry>|all [TO=<tag, branch or commit>]
+deps-update:
+	@test -n "$(NAME)" || { echo 'usage: make deps-update NAME=<entry>|all [TO=<version>]' >&2; exit 2; }
+	@python3 tools/deps.py update $(if $(filter all,$(NAME)),--all,$(NAME)) $(if $(TO),--to $(TO))
+
+deps-bundle:
+	@mkdir -p dist
+	@python3 tools/deps.py bundle dist/$(notdir $(CURDIR))-source.tar.gz
 
 pacbrew:
 	@printf '%s\n' '==> [pacbrew] Fetching the pinned prebuilt ports sysroot'
@@ -178,6 +199,11 @@ help:
 	  'make test-unit       Run host-native GoogleTest application tests' \
 	  'make test-integration  Run host tooling integration tests' \
 	  'make deps            Fetch native dependencies into .deps/' \
+	  'make deps-all        Fetch every entry of deps.json' \
+	  'make deps-verify     Check fetched dependencies against deps.json' \
+	  'make deps-outdated   List entries with a newer upstream release' \
+	  'make deps-update NAME=<entry>|all [TO=<version>]  Move pins to newer releases' \
+	  'make deps-bundle     Archive the bundled upstream sources into dist/' \
 	  'make pacbrew         Fetch the pinned PacBrew ports sysroot' \
 	  'make pacbrew-list    List PacBrew pkg-config module names' \
 	  'make assets-check    Validate the current presentation assets' \

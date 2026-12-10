@@ -5,12 +5,17 @@ audio/mixer.hpp
 audio/stream_ring.hpp
 audio/wav.cpp
 audio/wav.hpp
+core/bytes.hpp
 core/frame_stats.cpp
 core/frame_stats.hpp
 core/input.cpp
 core/input.hpp
 core/save_file.cpp
 core/save_file.hpp
+core/settings.cpp
+core/settings.hpp
+core/text_edit.cpp
+core/text_edit.hpp
 core/tween.hpp
 core/version.cpp
 core/version.hpp
@@ -39,6 +44,9 @@ platform/ps5/pad.hpp
 platform/ps5/system.cpp
 platform/ps5/system.hpp
 runtime/app_heap.c
+third_party/utf8proc/utf8proc.c
+third_party/utf8proc/utf8proc.h
+third_party/utf8proc/utf8proc_data.inc
 ui/components/badge.cpp
 ui/components/badge.hpp
 ui/components/banner.cpp

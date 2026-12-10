@@ -48,8 +48,8 @@ if not re.fullmatch(r"\d{5}", concept_id):
 if (not re.fullmatch(r"[A-Z]{2}\d{4}-PPSA\d{5}_00-[A-Z0-9]{16}", content_id)
         or title_id not in content_id):
     raise SystemExit("param.json contentId must be valid and contain titleId")
-if not re.fullmatch(r"\d{2}\.\d{3}\.\d{3}", value.get("contentVersion", "")):
-    raise SystemExit("param.json contentVersion must use NN.NNN.NNN")
+if not re.fullmatch(r"[1-9]\d?\.\d{3}\.\d{3}", value.get("contentVersion", "")):
+    raise SystemExit("param.json contentVersion must use N.NNN.NNN without a leading zero, such as 1.000.011")
 if not re.fullmatch(r"\d{2}\.\d{2}", value.get("masterVersion", "")):
     raise SystemExit("param.json masterVersion must use NN.NN")
 size = value.get("downloadDataSize")
@@ -83,9 +83,9 @@ companion_sdk=0x08050001
 fself_magic=0x1D3D154F
 
 bash "$root/tools/validate-assets.sh" "$root/sce_sys"
-# The interface kit and HarfBuzz are fetched, not kept in the repository.
+# The interface kit and HarfBuzz are pinned in deps.json, not kept in the repository.
 ui_kit=$(bash "$root/tools/prepare-ui-kit.sh")
-bash "$root/tools/fetch-harfbuzz.sh" >/dev/null
+python3 "$root/tools/deps.py" fetch harfbuzz >/dev/null
 
 sdk_root="$root/.deps/native/ps5-payload-sdk"
 zlib_root="$root/.deps/native/zlib/root"
@@ -337,11 +337,11 @@ cp "$param" "$app/sce_sys/param.json"
 # Filesystem access (src/elevation): the exact-title upstream Lapy helper,
 # verified against its build manifest before it reaches the package. The app
 # sends it to the local ELF loader when no resident Lapy service answers.
-python3 -B "$root/tools/build-lapy-helper.py"
+python3 -B "$root/tools/build-lapy-helper.py" "$title_id" "$root/build/lapy-owned-helper"
 mkdir -p "$app/licenses"
 cp "$root/build/lapy-owned-helper/lapy.elf" "$app/lapy.elf"
 cp "$root/build/lapy-owned-helper/lapy-manifest.json" "$app/lapy-manifest.json"
-cp "$root/build/lapy-owned-helper/LICENSE.Lapy" "$app/licenses/Lapy-MIT.txt"
+cp "$root/build/lapy-owned-helper/Lapy-MIT.txt" "$app/licenses/Lapy-MIT.txt"
 # The self-update helper (third_party/self_update_helper, the boilerplate's)
 # is an ordinary payload: the app sends it to the payload loader when the
 # listener accepts an update.
@@ -349,6 +349,7 @@ make -s -C "$root/third_party/self_update_helper" PS5_PAYLOAD_SDK="$sdk_root" \
     OUTPUT="$build/self-update/self-updater.elf"
 python3 "$root/tools/validate-loader-elf.py" "$build/self-update/self-updater.elf"
 cp "$build/self-update/self-updater.elf" "$app/self-updater.elf"
+python3 "$root/tools/deps.py" fetch miniz >/dev/null
 cp "$root/third_party/miniz/LICENSE" "$app/licenses/miniz-MIT.txt"
 for asset in icon0.png pic0.dds pic1.dds snd0.at9; do
     [[ -f $root/sce_sys/$asset ]] && cp "$root/sce_sys/$asset" "$app/sce_sys/$asset"

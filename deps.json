@@ -1,0 +1,248 @@
+{
+  "schema": 1,
+  "about": "Everything ProsperoRadio is built from that it neither authors nor keeps in the repository. tools/deps.py fetches, verifies and updates these entries; docs/DEPENDENCIES.md explains the fields.",
+  "mirror": null,
+  "dependencies": [
+    {
+      "name": "ps5-payload-sdk",
+      "kind": "archive",
+      "version": "v0.42",
+      "url": "https://github.com/ps5-payload-dev/sdk/releases/download/{version}/ps5-payload-sdk.zip",
+      "sha256": "8cfbc7cd5811e719eb4f0c47eea668d3dc7b40bc8ab11c4a5031d40c23ec02da",
+      "strip": 1,
+      "path": ".deps/native/ps5-payload-sdk",
+      "homepage": "https://github.com/ps5-payload-dev/sdk",
+      "track": {
+        "type": "tag",
+        "repo": "https://github.com/ps5-payload-dev/sdk.git",
+        "pattern": "v*"
+      },
+      "license": "GPL-3.0-or-later; libc++ headers Apache-2.0 WITH LLVM-exception",
+      "purpose": "PS5 cross toolchain, headers and import stubs",
+      "groups": [
+        "native"
+      ]
+    },
+    {
+      "name": "zlib",
+      "kind": "archive",
+      "version": "1.3.2",
+      "url": "https://github.com/madler/zlib/releases/download/v{version}/zlib-{version}.tar.gz",
+      "mirrors": [
+        "https://zlib.net/fossils/zlib-{version}.tar.gz"
+      ],
+      "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
+      "extract": false,
+      "path": ".deps/native/zlib/zlib-{version}.tar.gz",
+      "homepage": "https://zlib.net",
+      "track": {
+        "type": "tag",
+        "repo": "https://github.com/madler/zlib.git",
+        "pattern": "v1.*",
+        "strip_prefix": "v"
+      },
+      "bundle": true,
+      "license": "Zlib",
+      "purpose": "Compression in the host FSELF tool",
+      "groups": [
+        "native"
+      ]
+    },
+    {
+      "name": "harfbuzz",
+      "kind": "archive",
+      "version": "12.3.2",
+      "url": "https://github.com/harfbuzz/harfbuzz/releases/download/{version}/harfbuzz-{version}.tar.xz",
+      "sha256": "6f6db164359a2da5a84ef826615b448b33e6306067ad829d85d5b0bf936f1bb8",
+      "strip": 1,
+      "include": [
+        "harfbuzz-{version}/src",
+        "harfbuzz-{version}/COPYING"
+      ],
+      "path": ".deps/native/harfbuzz",
+      "homepage": "https://harfbuzz.github.io",
+      "track": {
+        "type": "tag",
+        "repo": "https://github.com/harfbuzz/harfbuzz.git",
+        "pattern": "[0-9]*.*.*"
+      },
+      "license": "MIT (Old MIT, COPYING)",
+      "purpose": "Text shaping for the console's fonts (ui-kit/overrides/gfx/harfbuzz.cpp compiles its single file)",
+      "groups": [
+        "native"
+      ]
+    },
+    {
+      "name": "ps5-opengl",
+      "kind": "archive",
+      "version": "1.0.4",
+      "url": "https://github.com/BlackBearRevived/ps5-opengl/releases/download/v{version}/ps5-opengl-sdk-{version}.tar.gz",
+      "sha256": "503dd4b62b497b065caeb67655e3f7c949bd72f055f5d9da248c14f1d45653f3",
+      "strip": 1,
+      "include": [
+        "ps5-opengl-sdk-{version}/sdk",
+        "ps5-opengl-sdk-{version}/LICENSE",
+        "ps5-opengl-sdk-{version}/LICENSES",
+        "ps5-opengl-sdk-{version}/THIRD_PARTY_NOTICES.md"
+      ],
+      "path": ".deps/ps5-opengl/release",
+      "homepage": "https://github.com/BlackBearRevived/ps5-opengl",
+      "track": {
+        "type": "tag",
+        "repo": "https://github.com/BlackBearRevived/ps5-opengl.git",
+        "pattern": "v*",
+        "strip_prefix": "v"
+      },
+      "license": "GPL-3.0-or-later; Mesa and the other parts it contains keep their licences",
+      "purpose": "OpenGL the interface draws with (linked statically)",
+      "groups": [
+        "opengl"
+      ]
+    },
+    {
+      "name": "pacbrew",
+      "kind": "archive",
+      "version": "v0.40.2",
+      "url": "https://github.com/ps5-payload-dev/pacbrew-repo/releases/download/{version}/ps5-payload-dev.tar.gz",
+      "sha256": "a85f65de418a8e6a898c6c3e3c870d50fff7618a200e4dd59ea9692af6ecec4d",
+      "strip": 3,
+      "include": [
+        "opt/ps5-payload-sdk/target/user/homebrew"
+      ],
+      "path": ".deps/pacbrew/sysroot",
+      "homepage": "https://github.com/ps5-payload-dev/pacbrew-repo",
+      "track": {
+        "type": "tag",
+        "repo": "https://github.com/ps5-payload-dev/pacbrew-repo.git",
+        "pattern": "v*"
+      },
+      "license": "Each port keeps its own licence (THIRD_PARTY_NOTICES.md)",
+      "purpose": "libcurl, OpenSSL and SQLite (PACBREW_PACKAGES, PACBREW_STATIC_ARCHIVES)",
+      "groups": [
+        "pacbrew"
+      ]
+    },
+    {
+      "name": "ps5-homebrew-ui",
+      "kind": "git",
+      "url": "https://github.com/BlackBearRevived/ps5-homebrew-ui.git",
+      "commit": "dc85968ac9f42388bee90d6cc8d4af8e11e4926a",
+      "path": ".deps/ui-kit/checkout",
+      "sparse": [
+        "/LICENSE",
+        "/src",
+        "/assets/fonts"
+      ],
+      "track": {
+        "type": "branch",
+        "branch": "main"
+      },
+      "license": "GPL-3.0-or-later",
+      "purpose": "The interface kit; tools/prepare-ui-kit.sh stages the files ui-kit/kit-files.txt names, with ui-kit/overrides and ui-kit/patches laid over them",
+      "groups": [
+        "native"
+      ]
+    },
+    {
+      "name": "ps5-lapy-bootstrap",
+      "kind": "git",
+      "url": "https://github.com/BlackBearRevived/ps5-lapy-bootstrap.git",
+      "commit": "57fcc19b7f57e46c823d6f2a6c6233ebf3288079",
+      "path": ".deps/ps5-lapy-bootstrap",
+      "track": {
+        "type": "branch",
+        "branch": "main"
+      },
+      "license": "MIT",
+      "purpose": "The one-shot elevation helper the app carries",
+      "groups": [
+        "native"
+      ]
+    },
+    {
+      "name": "ps5log",
+      "kind": "archive",
+      "version": "1ae1f9182abd2770c131b97419034fb85173c2dc",
+      "url": "https://raw.githubusercontent.com/mpereiraesaa/ps5-agc-gears/{version}/native/ps5log/ps5log.h",
+      "sha256": "394af67d0f8b60b3335deb53396e52855ea2daa50ca914a456ea7663f48900c6",
+      "extract": false,
+      "path": ".deps/lapy-ps5log/ps5log.h",
+      "homepage": "https://github.com/mpereiraesaa/ps5-agc-gears",
+      "track": {
+        "type": "branch",
+        "repo": "https://github.com/mpereiraesaa/ps5-agc-gears.git",
+        "branch": "main"
+      },
+      "bundle": true,
+      "license": "GPL-3.0-or-later",
+      "purpose": "Logging header the Lapy helper is built with",
+      "groups": [
+        "native"
+      ]
+    },
+    {
+      "name": "miniz",
+      "kind": "git",
+      "url": "https://github.com/richgel999/miniz.git",
+      "version": "3.0.2",
+      "commit": "293d4db1b7d0ffee9756d035b9ac6f7431ef8492",
+      "path": "third_party/miniz",
+      "sparse": [
+        "/LICENSE",
+        "/miniz*.c",
+        "/miniz*.h"
+      ],
+      "track": {
+        "type": "tag",
+        "pattern": "3.*"
+      },
+      "license": "MIT",
+      "purpose": "ZIP reading in the self-update helper (third_party/self_update_helper)",
+      "groups": [
+        "source"
+      ]
+    },
+    {
+      "name": "googletest",
+      "kind": "archive",
+      "version": "1.17.0",
+      "url": "https://github.com/google/googletest/archive/refs/tags/v{version}.tar.gz",
+      "sha256": "65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c",
+      "strip": 1,
+      "path": ".deps/test/googletest",
+      "homepage": "https://github.com/google/googletest",
+      "track": {
+        "type": "tag",
+        "repo": "https://github.com/google/googletest.git",
+        "pattern": "v1.*",
+        "strip_prefix": "v"
+      },
+      "license": "BSD-3-Clause",
+      "purpose": "Host unit tests only",
+      "groups": [
+        "test"
+      ]
+    },
+    {
+      "name": "ps5-pkgkit",
+      "kind": "archive",
+      "version": "0.3.0",
+      "url": "https://github.com/BlackBearRevived/ps5-pkgkit/releases/download/v{version}/ps5_pkgkit-{version}-py3-none-any.whl",
+      "sha256": "71e087cb516503c3c47d255d7be665dfa4f9c858c8f47d78ad41b41f08c49759",
+      "extract": false,
+      "path": ".deps/release/ps5_pkgkit-{version}-py3-none-any.whl",
+      "homepage": "https://github.com/BlackBearRevived/ps5-pkgkit",
+      "track": {
+        "type": "tag",
+        "repo": "https://github.com/BlackBearRevived/ps5-pkgkit.git",
+        "pattern": "v*",
+        "strip_prefix": "v"
+      },
+      "license": "GPL-3.0-or-later",
+      "purpose": "Builds the release PKG (build workflow only)",
+      "groups": [
+        "release"
+      ]
+    }
+  ]
+}

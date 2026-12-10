@@ -76,14 +76,14 @@ not leave a same-title FFPFSC image from an earlier release beside the folder.
 ## Version and title identity
 
 sce_sys/param.json is the single version source. Its contentVersion appears in
-the packaged metadata, ProsperoRadio top bar, Git tag, and GitHub Release. Use the
-exact PS5 format NN.NNN.NNN, with no v prefix.
+the packaged metadata, ProsperoRadio top bar, Git tag, and GitHub Release. Write
+it N.NNN.NNN, with no leading zero and no v prefix.
 
 Keep PPSA99001 stable for ProsperoRadio updates. Increment contentVersion before
 creating a release tag:
 
-    git tag 01.000.005
-    git push origin main 01.000.005
+    git tag 1.000.012
+    git push origin main 1.000.012
 
 GitHub Actions rejects a tag that does not exactly match contentVersion and
 publishes the verified app-folder ZIP and its SHA-256 checksum.

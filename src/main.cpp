@@ -36,8 +36,6 @@
 extern "C" void hui_heap_stats(std::size_t *live_bytes, std::size_t *peak_bytes,
                                std::size_t *blocks, std::size_t *failures);
 extern "C" int sceSystemServiceParamGetInt(int parameter, int *value);
-// The system's launch picture stays up until this is called (runtime_shims.c).
-extern "C" void radio_release_splash(void);
 
 namespace
 {
@@ -328,8 +326,8 @@ int main()
             sys::log("[RADIO] first-swap ok shapes=%zu draws=%zu", renderer.last_instances(),
                      renderer.last_draw_calls());
             mark("first frame");
-            // The launch picture gives way to a frame, never to a black screen.
-            radio_release_splash();
+            // The launch picture gives way to a frame, never to a black screen
+            // (hide_splash_screen releases the hold in runtime_shims.c).
             const bool hidden = sys::hide_splash_screen();
             sys::log("[RADIO] ready splash_hidden=%d", hidden ? 1 : 0);
             log_heap(frames);
