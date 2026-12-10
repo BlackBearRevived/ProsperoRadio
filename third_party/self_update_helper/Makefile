@@ -14,6 +14,10 @@ endif
 ROOT := ../..
 OUTPUT ?= $(ROOT)/build/self-update/self-updater.elf
 WORK := $(dir $(OUTPUT))
+# CCACHE, when set (tools/build.sh passes it), prefixes every compile.
+CC := $(CCACHE) $(CC)
+CXX := $(CCACHE) $(CXX)
+
 CXXFLAGS := -std=c++20 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -I$(ROOT)/third_party -I../update_check
 CFLAGS := -std=c11 -I../update_check -O2 -Wall -Wextra -Werror -DUPDATE_CHECK_NO_NETWORK
 MINIZ_CFLAGS := -std=c11 -O2 -w

@@ -1,4 +1,4 @@
-// ps5-native-app-boilerplate - The self-update helper, a payload for the console's loader.
+// ProsperoRadio - The self-update helper, a payload for the console's loader.
 // Copyright (C) 2026 BlackBearReloaded
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
@@ -57,6 +57,8 @@ int main()
     environment.drives = self_update::default_drives();
     environment.space = free_space;
     environment.notify = notify;
+    // The version an update replaces stays here until the next update.
+    environment.previous = "/data/self-update-previous";
     environment.log = [](const std::string &line)
     { (void)klog_puts(("[self-update] " + line).c_str()); };
     const self_update::Io io{[](void *data, std::size_t size)
