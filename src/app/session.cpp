@@ -8,6 +8,7 @@
 #include "app/levels.hpp"
 #include "app/platform.hpp"
 #include "app/theme.hpp"
+#include "radio_alarm.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -69,6 +70,20 @@ void Session::load_settings()
                 settings.mono = value != 0.0f;
             else if (key == "rewind_minutes")
                 settings.rewind_minutes = std::clamp(static_cast<int>(value) / 10 * 10, 10, 30);
+            else if (key == "sleep_fade_minutes")
+                settings.sleep_fade_minutes = std::clamp(static_cast<int>(value), 1, 30);
+            else if (key == "alarm_on")
+                settings.alarm_on = value != 0.0f;
+            else if (key == "alarm_hour")
+                settings.alarm_hour = std::clamp(static_cast<int>(value), 0, 23);
+            else if (key == "alarm_minute")
+                settings.alarm_minute = std::clamp(static_cast<int>(value), 0, 59);
+            else if (key == "alarm_uuid")
+                settings.alarm_uuid = line.substr(equals + 1);
+            else if (key == "alarm_name")
+                settings.alarm_name = line.substr(equals + 1);
+            else if (key == "alarm_country")
+                settings.alarm_country = line.substr(equals + 1);
         }
     }
     apply_audio();
@@ -79,15 +94,26 @@ void Session::load_settings()
 
 void Session::save_settings() const
 {
-    char text[440];
+    char text[1024];
+    // A name is one line: a newline in it would end the setting.
+    const auto line = [](std::string value)
+    {
+        std::replace(value.begin(), value.end(), '\n', ' ');
+        std::replace(value.begin(), value.end(), '\r', ' ');
+        return value;
+    };
     std::snprintf(text, sizeof(text),
                   "reduced_motion=%d\ninterface_sounds=%d\nquiet_while_playing=%d\n"
                   "volume=%.2f\nbass_db=%.0f\ntreble_db=%.0f\nbalance=%.2f\nmono=%d\n"
-                  "rewind_minutes=%d\n",
+                  "sleep_fade_minutes=%d\nalarm_on=%d\nalarm_hour=%d\nalarm_minute=%d\n"
+                  "alarm_uuid=%s\nalarm_name=%s\nalarm_country=%s\nrewind_minutes=%d\n",
                   settings.reduced_motion ? 1 : 0, settings.interface_sounds ? 1 : 0,
                   settings.quiet_while_playing ? 1 : 0, static_cast<double>(settings.volume),
                   static_cast<double>(settings.bass_db), static_cast<double>(settings.treble_db),
                   static_cast<double>(settings.balance), settings.mono ? 1 : 0,
+                  settings.sleep_fade_minutes, settings.alarm_on ? 1 : 0, settings.alarm_hour,
+                  settings.alarm_minute, line(settings.alarm_uuid).c_str(),
+                  line(settings.alarm_name).c_str(), line(settings.alarm_country).c_str(),
                   settings.rewind_minutes);
     radio_settings_save(text);
 }
@@ -95,7 +121,7 @@ void Session::save_settings() const
 void Session::apply_audio() const
 {
     radio_audio_settings_t audio;
-    audio.volume = settings.volume;
+    audio.volume = settings.volume * volume_scale_;
     audio.bass_db = settings.bass_db;
     audio.treble_db = settings.treble_db;
     audio.balance = settings.balance;
@@ -140,6 +166,7 @@ void Session::load_facets()
 void Session::poll(float dt)
 {
     clock += dt;
+    update_clock();
     radio_service_get_status(&status);
 
     if (!polled_ || status.catalog_generation != last_generation_)
@@ -199,11 +226,16 @@ void Session::poll(float dt)
                       static_cast<unsigned>(status.error_code));
         toasts.push(ui::StatusKind::danger, "This station cannot be played", detail, 6.0f);
     }
+    // A station that starts on its own (not by the wake-up) plays at full
+    // volume again after a sleep timer took it down.
+    if (status.playback_state == RADIO_PLAYBACK_PLAYING && last_state_ != RADIO_PLAYBACK_PLAYING &&
+        !ringing && !sleeping())
+        set_volume_scale(1.0f);
     last_state_ = status.playback_state;
     polled_ = true;
 
     poll_song(dt);
-
+    update_sleep(dt);
     update_levels(dt);
 }
 
@@ -271,6 +303,137 @@ bool Session::toggle_like(std::size_t entry, ui::Feedback &feedback)
     toasts.push(liked ? ui::StatusKind::success : ui::StatusKind::info,
                 liked ? "Song liked" : "Like removed", name, 2.5f);
     return liked;
+}
+
+void Session::update_clock()
+{
+    utc = radio_clock_utc();
+    int offset = 0;
+    offset_known = radio_clock_offset(&offset);
+    utc_offset = offset_known ? offset : 0;
+    if (!clock_fixed && offset_known)
+        wall_clock(utc, utc_offset, &hour, &minute);
+    // The time zone changed, or the clock was set: the ring moves with it.
+    if (settings.alarm_on && alarm_at == 0)
+        arm_alarm();
+}
+
+void Session::set_volume_scale(float scale)
+{
+    scale = std::clamp(scale, 0.0f, 1.0f);
+    if (std::fabs(scale - volume_scale_) < 0.0005f)
+        return;
+    volume_scale_ = scale;
+    apply_audio();
+}
+
+void Session::start_sleep(int minutes)
+{
+    sleep_left = static_cast<float>(std::max(1, minutes)) * 60.0f;
+    slept = false;
+}
+
+void Session::cancel_sleep()
+{
+    sleep_left = 0.0f;
+    if (!ringing)
+        set_volume_scale(1.0f);
+}
+
+void Session::update_sleep(float dt)
+{
+    if (sleeping())
+    {
+        sleep_left = std::max(0.0f, sleep_left - dt);
+        set_volume_scale(
+            sleep_gain(sleep_left, static_cast<float>(settings.sleep_fade_minutes) * 60.0f));
+        if (!sleeping())
+        {
+            // Silent already: stopping now is not heard.
+            stop();
+            slept = true;
+            toasts.push(ui::StatusKind::info, "Good night", "The sleep timer stopped the radio.",
+                        4.0f);
+        }
+    }
+    if (settings.alarm_on && alarm_at != 0 && utc >= alarm_at)
+        ring();
+    if (ringing)
+    {
+        ring_time += dt;
+        set_volume_scale(wake_gain(ring_time, 60.0f));
+    }
+}
+
+void Session::arm_alarm()
+{
+    alarm_at = settings.alarm_on && utc != 0
+                   ? next_alarm(utc, utc_offset, settings.alarm_hour, settings.alarm_minute)
+                   : 0;
+}
+
+void Session::ring()
+{
+    ringing = true;
+    ring_time = 0.0f;
+    sleep_left = 0.0f;
+    slept = false;
+    // The next ring: the same time tomorrow.
+    alarm_at = next_alarm(utc + 60, utc_offset, settings.alarm_hour, settings.alarm_minute);
+    set_volume_scale(wake_gain(0.0f, 60.0f));
+    // The chosen station, looked up by name in its country and recognised by
+    // its identity; failing that, the last station played.
+    if (!settings.alarm_uuid.empty())
+    {
+        ListSpec spec;
+        spec.view = View::discover;
+        std::snprintf(spec.query.name, sizeof(spec.query.name), "%s", settings.alarm_name.c_str());
+        std::snprintf(spec.query.country_code, sizeof(spec.query.country_code), "%s",
+                      settings.alarm_country.c_str());
+        wake_list_.set_spec(spec);
+        for (unsigned i = 0; i < Catalog::kPageSize * 2U; ++i)
+        {
+            const radio_station_t *station = wake_list_.fetch(i);
+            if (station == nullptr)
+                break;
+            if (settings.alarm_uuid == station->uuid)
+            {
+                play(wake_list_, i);
+                return;
+            }
+        }
+    }
+    if (has_playing && !active())
+    {
+        resume();
+        return;
+    }
+    toasts.push(ui::StatusKind::warning, "The wake-up station was not found",
+                "Choose it again in Sleep and wake-up.", 5.0f);
+}
+
+void Session::snooze(int minutes)
+{
+    ringing = false;
+    stop();
+    set_volume_scale(1.0f);
+    alarm_at = utc + static_cast<std::int64_t>(minutes) * 60;
+}
+
+void Session::wake_up()
+{
+    ringing = false;
+    set_volume_scale(1.0f);
+}
+
+bool Session::choose_alarm_station()
+{
+    if (!has_playing)
+        return false;
+    settings.alarm_uuid = playing.uuid;
+    settings.alarm_name = playing.name;
+    settings.alarm_country = playing.country_code;
+    return true;
 }
 
 void Session::update_levels(float dt)

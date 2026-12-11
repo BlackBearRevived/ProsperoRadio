@@ -5,6 +5,7 @@
 #include "app/app.hpp"
 
 #include "app/draw.hpp"
+#include "radio_alarm.hpp"
 #include "app/station_art.hpp"
 #include "app/theme.hpp"
 
@@ -25,6 +26,7 @@ enum MenuTag : int
 {
     kMenuPlayer,
     kMenuSongs,
+    kMenuSleep,
     kMenuRefresh,
     kMenuSettings,
     kMenuAbout,
@@ -42,8 +44,9 @@ constexpr const char *kCredits =
 
 App::App(const ui::Fonts &fonts, std::uint32_t glass_texture, std::string version)
     : session_(fonts), home_(session_), letters_(session_), search_(session_), world_(session_),
-      player_(session_), room_(session_, version), songs_(session_), update_(session_),
-      glass_texture_(glass_texture), version_(std::move(version))
+      player_(session_), room_(session_, version), songs_(session_), sleep_(session_),
+      bedside_(session_), update_(session_), glass_texture_(glass_texture),
+      version_(std::move(version))
 {
     const ui::Theme &theme = session_.theme;
 
@@ -112,6 +115,7 @@ void App::set_time(int hour, int minute)
 {
     session_.hour = hour;
     session_.minute = minute;
+    session_.clock_fixed = hour >= 0;
 }
 
 void App::show_tab(int index, bool glide)
@@ -167,6 +171,7 @@ void App::open_menu(ui::Feedback &feedback)
     if (session_.has_playing && !player_open_)
         add("Now Playing", kMenuPlayer);
     add("Song history", kMenuSongs);
+    add("Sleep and wake-up", kMenuSleep);
     add("Refresh catalogue", kMenuRefresh);
     add("Settings", kMenuSettings);
     add("About and credits", kMenuAbout);
@@ -208,6 +213,9 @@ void App::run_menu(int tag, ui::Feedback &feedback)
         break;
     case kMenuSongs:
         songs_.open(feedback);
+        break;
+    case kMenuSleep:
+        sleep_.open(feedback);
         break;
     case kMenuRefresh:
         refresh(feedback);
@@ -388,6 +396,10 @@ void App::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     {
         loader_.handle(input, feedback);
     }
+    else if (bedside_.handle(input, feedback))
+    {
+        // The wake-up rings, or the press woke the dimmed screen.
+    }
     else if (update_.is_open())
     {
         update_.handle(input, feedback);
@@ -409,6 +421,10 @@ void App::update(const InputFrame &input, float dt, ui::Feedback &feedback)
         // A station started from the history: Now Playing is behind it.
         if (songs_.handle(input, feedback) == SongsScreen::Result::played && !player_open_)
             open_player(feedback);
+    }
+    else if (sleep_.is_open())
+    {
+        sleep_.handle(input, feedback);
     }
     else if (room_.is_open())
     {
@@ -463,6 +479,8 @@ void App::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     menu_.update(dt);
     room_.update(dt);
     songs_.update(dt);
+    sleep_.update(dt);
+    bedside_.update(dt);
     about_.update(dt);
     closing_.update(dt);
     offline_.update(dt);
@@ -509,6 +527,28 @@ void App::draw_status(ui::Canvas &canvas) const
                           theme.text, gfx::Align::right) +
                  22.0f;
     }
+    if (session_.settings.alarm_on && session_.alarm_at != 0)
+    {
+        int hour = 0;
+        int minute = 0;
+        wall_clock(session_.alarm_at, session_.utc_offset, &hour, &minute);
+        char time[8];
+        std::snprintf(time, sizeof(time), "%02d:%02d", hour, minute);
+        right -= ui::text(list, fonts.mono, time, right, baseline_for(kHeaderY, 20.0f), 20.0f,
+                          tone::gold, gfx::Align::right) +
+                 16.0f;
+        draw_bell(list, right, kHeaderY, 22.0f, tone::gold);
+        right -= 34.0f;
+    }
+    if (session_.sleeping())
+    {
+        const std::string left = wait_text(static_cast<std::int64_t>(session_.sleep_left));
+        right -= ui::text(list, fonts.mono, left, right, baseline_for(kHeaderY, 20.0f), 20.0f,
+                          theme.text_muted, gfx::Align::right) +
+                 18.0f;
+        draw_moon(list, right, kHeaderY, 11.0f, tone::gold, Color::rgb(0x0b1a26));
+        right -= 34.0f;
+    }
 
     std::string text;
     Color dot = theme.success;
@@ -533,7 +573,14 @@ void App::draw_status(ui::Canvas &canvas) const
     {
         text = group_digits(status.catalog_size) + " stations";
     }
-    const float width = fonts.semibold.measure(text, 19.0f) + 54.0f;
+    // With the moon and the bell beside the clock there is no room for words:
+    // the chip keeps only its light, unless something is going on.
+    const bool compact =
+        (session_.sleeping() || (session_.settings.alarm_on && session_.alarm_at != 0)) &&
+        !status.refreshing && status.catalog_state == RADIO_CATALOG_READY;
+    if (compact)
+        text.clear();
+    const float width = compact ? 42.0f : fonts.semibold.measure(text, 19.0f) + 54.0f;
     const Rect chip{right - width, kHeaderY - 20.0f, width, 40.0f};
     list.rounded_rect(chip, 20.0f, kWhite.with_alpha(0.09f));
     list.bordered_rect(chip, 20.0f, kClear, 1.5f, kWhite.with_alpha(0.16f));
@@ -650,7 +697,8 @@ void App::draw(Frame &frame) const
     const bool reduced = session_.settings.reduced_motion;
     // Settings take the whole screen: what was there steps back.
     const float room = tween::smoothstep(std::max(room_.shown(), songs_.shown()));
-    list.push_opacity(1.0f - room);
+    const float sheet = tween::smoothstep(sleep_.shown());
+    list.push_opacity(1.0f - std::max(room, sheet));
 
     // The browsing screens sink back while Now Playing comes forward.
     if (p < 0.99f)
@@ -702,12 +750,32 @@ void App::draw(Frame &frame) const
         list.pop_opacity();
     }
 
+    if (sheet > 0.01f)
+    {
+        sleep_.draw(canvas);
+        ui::Hint hints[4];
+        const int count = sleep_.hints(hints, 4);
+        list.push_opacity(sheet);
+        ui::draw_hints(list, session_.fonts, ui::GlyphStyle::dark(), hints, count,
+                       gfx::kVirtualWidth - kMargin, true);
+        list.pop_opacity();
+    }
+
     session_.toasts.draw(canvas);
     menu_.draw(canvas);
     about_.draw(canvas);
     closing_.draw(canvas);
     update_.draw(canvas);
     loader_.draw(canvas);
+    // Over everything: the dim bedside clock, the sunrise of the wake-up.
+    bedside_.draw(canvas);
+    if (bedside_.waking())
+    {
+        ui::Hint hints[2];
+        const int count = bedside_.hints(hints, 2);
+        ui::draw_hints(list, session_.fonts, ui::GlyphStyle::dark(), hints, count,
+                       gfx::kVirtualWidth - kMargin, true);
+    }
 }
 
 } // namespace radio

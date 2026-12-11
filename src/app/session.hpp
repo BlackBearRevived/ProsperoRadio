@@ -31,6 +31,15 @@ struct Settings
     bool mono = false;
     // How far back live rewind reaches: 10, 20 or 30 minutes.
     int rewind_minutes = 10;
+    // ---- sleep and wake-up ----
+    int sleep_fade_minutes = 5; // the sleep timer's last minutes fade out
+    bool alarm_on = false;
+    int alarm_hour = 7;
+    int alarm_minute = 0;
+    // The station that wakes the listener, as it was chosen.
+    std::string alarm_uuid;
+    std::string alarm_name;
+    std::string alarm_country;
 };
 
 // The one object the screens share. It polls the service once a frame, owns
@@ -73,6 +82,34 @@ class Session
     float clock = 0.0f; // free-running seconds
     int hour = -1;      // wall clock, when the platform knows it
     int minute = 0;
+    bool clock_fixed = false; // the hour was set from outside (the PC preview)
+    std::int64_t utc = 0;     // seconds since 1970, as of this frame
+    int utc_offset = 0;       // the wall clock against UTC, in minutes
+    bool offset_known = false;
+
+    // ---- sleep timer ----
+    // Seconds before the radio stops; 0 when no sleep timer runs. Its last
+    // minutes fade out.
+    float sleep_left = 0.0f;
+    bool slept = false; // the sleep timer stopped the radio; cleared by a press
+    bool sleeping() const
+    {
+        return sleep_left > 0.0f;
+    }
+    void start_sleep(int minutes);
+    void cancel_sleep();
+
+    // ---- wake-up ----
+    std::int64_t alarm_at = 0; // the next time it rings (UTC); 0 when off
+    bool ringing = false;
+    float ring_time = 0.0f; // seconds since it rang
+    // Sets the next ring from the settings (or none when they say off).
+    void arm_alarm();
+    void ring();
+    void snooze(int minutes);
+    void wake_up(); // the listener is up: the alarm stops ringing
+    // The station playing now becomes the one that wakes.
+    bool choose_alarm_station();
     ui::ToastStack toasts;
 
     // ---- songs ----
@@ -146,6 +183,9 @@ class Session
     void update_levels(float dt);
     void poll_song(float dt);
     void songs_changed();
+    void update_clock();
+    void update_sleep(float dt);
+    void set_volume_scale(float scale);
 
     Catalog play_list_;
     unsigned play_index_ = 0;
@@ -160,6 +200,8 @@ class Session
     unsigned song_serial_ = ~0U;
     bool songs_dirty_ = false;
     float songs_wait_ = 0.0f;
+    Catalog wake_list_;         // where the wake-up station is looked up
+    float volume_scale_ = 1.0f; // the sleep fade and the wake-up's rise
 };
 
 } // namespace radio

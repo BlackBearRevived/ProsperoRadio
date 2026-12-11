@@ -84,6 +84,12 @@ bool radio_update_apply();
 void radio_update_finish();
 
 // The settings file: text the app writes and reads back, nothing more.
+// The time now, seconds since 1970 (UTC).
+std::int64_t radio_clock_utc();
+// The console's wall clock against UTC, in minutes: its time zone plus summer
+// time. False when the console does not say.
+bool radio_clock_offset(int *minutes);
+
 bool radio_settings_load(std::string *text);
 bool radio_settings_save(const std::string &text);
 

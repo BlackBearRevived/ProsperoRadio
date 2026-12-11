@@ -10,6 +10,8 @@
 #include "app/letter_screen.hpp"
 #include "app/now_playing_screen.hpp"
 #include "app/songs_screen.hpp"
+#include "app/bedside.hpp"
+#include "app/sleep_sheet.hpp"
 #include "app/search_screen.hpp"
 #include "app/session.hpp"
 #include "app/world_screen.hpp"
@@ -90,6 +92,8 @@ class App
     ui::Menu menu_;
     ControlRoom room_;
     SongsScreen songs_;
+    SleepSheet sleep_;
+    Bedside bedside_;
     ui::Dialog about_;
     ui::Dialog closing_;
     UpdateDialog update_;
