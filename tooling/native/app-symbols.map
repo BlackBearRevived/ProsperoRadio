@@ -3,9 +3,8 @@
  * Copyright (C) 2026 BlackBearReloaded
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Keeps all application and static-library definitions internal. The native
- * converter publishes only imported PS5 symbols; this avoids exposing C++ RTTI
- * and standard-library implementation details from the RmlUi build.
+ * The app keeps every symbol internal to the executable, as the
+ * statically linked OpenGL runtime requires (ps5-opengl native-app policy).
  */
 
 {

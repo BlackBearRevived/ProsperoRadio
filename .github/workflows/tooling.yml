@@ -60,7 +60,7 @@ jobs:
       - name: Install native toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install --yes clang-18 clang-format-18 clang-tidy-18 lld-18 libsqlite3-dev make ccache pkg-config tar unzip wget zip
+          sudo apt-get install --yes clang-18 clang-format-18 clang-tidy-18 lld-18 libsqlite3-dev make ninja-build ccache pkg-config tar unzip wget zip
 
       # Every pin is in deps.json (tools/deps.py checks each placed entry against
       # it), so the cache key is the manifest and the patches it applies.
@@ -103,8 +103,11 @@ jobs:
             echo "::notice title=Compiler cache::Started from the build-cache snapshot."
           fi
 
-      - name: Reset compiler cache statistics
-        run: ccache --zero-stats
+      - name: Configure parallel compilation
+        run: |
+          echo "BUILD_JOBS=$(nproc)" >> "$GITHUB_ENV"
+          echo "USE_CCACHE=1" >> "$GITHUB_ENV"
+          ccache --zero-stats
 
       - name: Read app identity and version
         shell: bash
@@ -152,7 +155,7 @@ jobs:
         run: LINT_SKIP_TIDY=1 make lint
 
       - name: Run host GoogleTest suite
-        run: make test-unit HOST_CXX="ccache clang++"
+        run: make test-unit
 
       - name: Run host integration tests
         run: make test-integration
@@ -163,7 +166,7 @@ jobs:
       - name: Verify generated runtime is unchanged
         run: cd runtime && sha256sum -c libc.prx.sha256
 
-      # tools/build.sh compiles through ccache whenever it is installed.
+      # tools/build.sh compiles with Ninja (only what changed) through ccache.
       - name: Build the app folder
         run: make app
 

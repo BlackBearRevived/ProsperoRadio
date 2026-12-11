@@ -88,24 +88,16 @@ ui_kit=$(bash "$root/tools/prepare-ui-kit.sh")
 python3 "$root/tools/deps.py" fetch harfbuzz >/dev/null
 
 sdk_root="$root/.deps/native/ps5-payload-sdk"
-zlib_root="$root/.deps/native/zlib/root"
-zlib_archive=$(find "$zlib_root" -type f -name libz.a -print -quit)
-cxx=${CXX:-}
-if [[ -z $cxx ]]; then
-    cxx=$(command -v clang++-18 || command -v clang++)
-fi
-[[ -n $cxx ]] || { echo "Clang++ was not found" >&2; exit 2; }
 
 build="$root/build"
 dist="$root/dist"
 native="$root/tooling/native"
 tool="$build/host/ps5-native-tool"
 mkdir -p "$build/host" "$build/obj" "$dist"
-"$cxx" -std=c++20 -O2 -Wall -Wextra -Werror \
-    -I "$zlib_root/usr/include" \
-    "$native/native_app_builder.cpp" "$native/self_container.cpp" \
-    "$native/elf_object.cpp" "$native/sce_module_writer.cpp" \
-    "$zlib_archive" -o "$tool"
+bash "$root/tools/build-host-tools.sh"
+source "$root/tools/ninja-build.sh"
+ninja_begin "$build/app.ninja"
+target_compiler=$(command -v "${PS5_CLANG:-clang-18}")
 
 mapfile -d '' -t source_paths < <(
     find "$root/src" "$ui_kit/src" -type f \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' \) \
@@ -164,14 +156,6 @@ if (( ${#pacbrew_packages[@]} > 0 || ${#pacbrew_includes[@]} > 0 || ${#pacbrew_a
     printf 'PacBrew dependencies: %s\n' "${pacbrew_packages[*]:-(manual archives)}"
 fi
 
-if command -v ccache >/dev/null && [[ -z ${PS5_CLANG:-} ]]; then
-    printf '#!/bin/sh\nexec ccache clang-18 "$@"\n' > "$build/ccache-clang18"
-    chmod +x "$build/ccache-clang18"
-    export PS5_CLANG="$build/ccache-clang18"
-fi
-compile_jobs=$(nproc)
-compile_pids=()
-compile_failed=
 objects=()
 for source in "${sources[@]}"; do
     [[ $source =~ ^(src|\.deps/ui-kit/stage/src)/[A-Za-z0-9_./-]+\.(c|cc|cpp)$ &&
@@ -195,29 +179,26 @@ for source in "${sources[@]}"; do
         args+=("-I$root/$include")
     done
     args+=("${pacbrew_cflags[@]}")
-    PS5_PAYLOAD_SDK="$sdk_root" sh "$root/tooling/prospero-clang18" \
-        "${args[@]}" -c "$root/$source" -o "$object" &
-    compile_pids+=($!)
+    ninja_inputs=("$root/$source" "$root/tooling/prospero-clang18" "$target_compiler")
+    ninja_edge CC "$object" env PS5_PAYLOAD_SDK="$sdk_root" \
+        PS5_CLANG="$target_compiler" USE_CCACHE="${USE_CCACHE:-1}" \
+        sh "$root/tooling/prospero-clang18" "${args[@]}" \
+        -MD -MF "$object.d" -c "$root/$source" -o "$object"
     objects+=("$object")
-    if (( ${#compile_pids[@]} >= compile_jobs )); then
-        wait "${compile_pids[0]}" || compile_failed=1
-        compile_pids=("${compile_pids[@]:1}")
-    fi
 done
-for pid in "${compile_pids[@]}"; do
-    wait "$pid" || compile_failed=1
+
+for name in app_crt app_cpp_runtime; do
+    object="$build/obj/$name.o"
+    ninja_inputs=("$native/$name.cpp" "$root/tooling/prospero-clang18" "$target_compiler")
+    ninja_edge CXX "$object" env PS5_PAYLOAD_SDK="$sdk_root" \
+        PS5_CLANG="$target_compiler" USE_CCACHE="${USE_CCACHE:-1}" \
+        sh "$root/tooling/prospero-clang18" \
+        -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti \
+        -ffunction-sections -fdata-sections -MD -MF "$object.d" \
+        -c "$native/$name.cpp" -o "$object"
 done
-[[ -z $compile_failed ]] || { echo "compilation failed" >&2; exit 1; }
-
-PS5_PAYLOAD_SDK="$sdk_root" sh "$root/tooling/prospero-clang18" \
-    -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti \
-    -ffunction-sections -fdata-sections \
-    -c "$native/app_crt.cpp" -o "$build/obj/app_crt.o"
-
-PS5_PAYLOAD_SDK="$sdk_root" sh "$root/tooling/prospero-clang18" \
-    -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti \
-    -ffunction-sections -fdata-sections \
-    -c "$native/app_cpp_runtime.cpp" -o "$build/obj/app_cpp_runtime.o"
+# Only what changed is compiled again; ccache serves what another checkout built.
+ninja_run
 
 link_inputs=("$build/obj/app_crt.o" "$build/obj/app_cpp_runtime.o" "${objects[@]}")
 for archive in "${archives[@]}"; do
@@ -345,8 +326,8 @@ cp "$root/build/lapy-owned-helper/Lapy-MIT.txt" "$app/licenses/Lapy-MIT.txt"
 # The self-update helper (third_party/self_update_helper, the boilerplate's)
 # is an ordinary payload: the app sends it to the payload loader when the
 # listener accepts an update.
-make -s -C "$root/third_party/self_update_helper" PS5_PAYLOAD_SDK="$sdk_root" \
-    OUTPUT="$build/self-update/self-updater.elf"
+make -s -j"$jobs" -C "$root/third_party/self_update_helper" PS5_PAYLOAD_SDK="$sdk_root" \
+    CCACHE="${compiler_cache[*]:-}" OUTPUT="$build/self-update/self-updater.elf"
 python3 "$root/tools/validate-loader-elf.py" "$build/self-update/self-updater.elf"
 cp "$build/self-update/self-updater.elf" "$app/self-updater.elf"
 python3 "$root/tools/deps.py" fetch miniz >/dev/null

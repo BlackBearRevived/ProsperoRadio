@@ -1,4 +1,4 @@
-// ps5-native-app-boilerplate - ZIP artifacts: validated from the directory, then unpacked.
+// ProsperoRadio - ZIP artifacts: validated from the directory, then unpacked.
 // Copyright (C) 2026 BlackBearReloaded
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once

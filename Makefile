@@ -26,6 +26,11 @@ APP_NAME ?=
 APP_CATEGORY ?= game
 CONTENT_SUFFIX ?=
 HOST_CXX ?= clang++
+BUILD_JOBS ?= $(shell nproc 2>/dev/null || echo 2)
+USE_CCACHE ?= 1
+# Prefix for compile commands; empty with USE_CCACHE=0 or without ccache.
+CCACHE := $(if $(filter 0,$(USE_CCACHE)),,$(shell command -v ccache 2>/dev/null))
+export BUILD_JOBS USE_CCACHE
 HOST_TEST_CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror \
 	-ffunction-sections -fdata-sections
 HOST_TEST_LDFLAGS ?= -Wl,--gc-sections
@@ -36,7 +41,7 @@ export PS5_HOST FTP_PORT PS5_FTP_USER PS5_FTP_PASSWORD DEPLOY_DRY_RUN
 export TITLE_ID APP_NAME APP_CATEGORY CONTENT_SUFFIX
 
 RUNTIME := runtime/libc.prx
-RUNTIME_INPUTS := tools/rebuild-libc.sh \
+RUNTIME_INPUTS := tools/rebuild-libc.sh tools/build-host-tools.sh tools/ninja-build.sh \
 	$(wildcard tooling/native/*.cpp tooling/native/*.hpp) \
 	$(wildcard tooling/native/runtime/*.txt)
 OPENGL_SDK := .deps/ps5-opengl/current
@@ -83,15 +88,23 @@ $(HOST_UNIT_TEST): tests/test_radio_text.cpp tests/test_import_stubs.cpp src/rad
 	@printf '%s\n' '==> [test-unit] Compiling the host-native GoogleTest binary'
 	@mkdir -p -- $(@D)
 	@gtest=$$(bash tools/setup-test-dependencies.sh); \
-		$(HOST_CXX) -std=c++20 -O2 -pthread \
+		$(CCACHE) $(HOST_CXX) -std=c++20 -O2 -pthread \
 			-isystem "$$gtest/googletest/include" -I"$$gtest/googletest" \
-			-c "$$gtest/googletest/src/gtest-all.cc" -o $(@D)/gtest-all.o; \
-		$(HOST_CXX) -std=c++20 -O2 -pthread \
+			-c "$$gtest/googletest/src/gtest-all.cc" -o $(@D)/gtest-all.o & \
+		$(CCACHE) $(HOST_CXX) -std=c++20 -O2 -pthread \
 			-isystem "$$gtest/googletest/include" -I"$$gtest/googletest" \
-			-c "$$gtest/googletest/src/gtest_main.cc" -o $(@D)/gtest-main.o; \
-		$(HOST_CXX) $(HOST_TEST_CXXFLAGS) -pthread -Isrc -Itooling/native \
-			-isystem "$$gtest/googletest/include" \
-			tests/test_radio_text.cpp tests/test_import_stubs.cpp src/radio_text.cpp tooling/native/elf_object.cpp \
+			-c "$$gtest/googletest/src/gtest_main.cc" -o $(@D)/gtest-main.o & \
+		for source in tests/test_radio_text.cpp tests/test_import_stubs.cpp src/radio_text.cpp tooling/native/elf_object.cpp; do \
+			$(CCACHE) $(HOST_CXX) $(HOST_TEST_CXXFLAGS) -pthread -Isrc -Itooling/native \
+				-isystem "$$gtest/googletest/include" \
+				-c "$$source" -o "$(@D)/$$(basename "$${source%.*}").o" & \
+		done; \
+		wait || exit 1; \
+		for object in gtest-all gtest-main test_radio_text test_import_stubs radio_text elf_object; do \
+			test -s "$(@D)/$$object.o" || { echo "unit test compile failed: $$object" >&2; exit 1; }; \
+		done; \
+		$(HOST_CXX) $(HOST_TEST_CXXFLAGS) -pthread \
+			$(@D)/test_radio_text.o $(@D)/test_import_stubs.o $(@D)/radio_text.o $(@D)/elf_object.o \
 			$(@D)/gtest-all.o $(@D)/gtest-main.o \
 			$(HOST_TEST_LDFLAGS) -o $@
 
