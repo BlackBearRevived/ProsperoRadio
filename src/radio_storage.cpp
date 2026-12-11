@@ -46,10 +46,15 @@ constexpr Entry kFiles[RADIO_FILE_COUNT] = {
     {"config", "self-update-sequence"},
 };
 
+constexpr const char *kFolders[RADIO_FOLDER_COUNT] = {
+    "clips",
+};
+
 int g_status = -1;
 char g_app_dir[96] = "/app0";
 char g_data_dir[96] = "/download0";
 char g_paths[RADIO_FILE_COUNT][160];
+char g_folders[RADIO_FOLDER_COUNT][128];
 
 bool is_file(const char *path)
 {
@@ -177,6 +182,11 @@ void radio_storage_init(void)
         else
             std::snprintf(g_paths[i], sizeof(g_paths[i]), "/download0/%s", kFiles[i].name);
     }
+    for (int i = 0; i < RADIO_FOLDER_COUNT; ++i)
+    {
+        std::snprintf(g_folders[i], sizeof(g_folders[i]), "%s/%s", g_data_dir, kFolders[i]);
+        mkdir(g_folders[i], 0777);
+    }
     open_log(g_paths[RADIO_FILE_LOG]);
 
     char line[320];
@@ -227,4 +237,9 @@ const char *radio_storage_data_dir(void)
 const char *radio_storage_file(radio_file_t file)
 {
     return g_paths[file];
+}
+
+const char *radio_storage_folder(radio_folder_t folder)
+{
+    return g_folders[folder];
 }

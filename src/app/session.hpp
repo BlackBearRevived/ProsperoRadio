@@ -26,6 +26,8 @@ struct Settings
     float treble_db = 0.0f; // -12..12
     float balance = 0.0f;   // -1 left .. 1 right
     bool mono = false;
+    // How far back live rewind reaches: 10, 20 or 30 minutes.
+    int rewind_minutes = 10;
 };
 
 // The one object the screens share. It polls the service once a frame, owns
@@ -48,6 +50,8 @@ class Session
     radio_station_t playing{};
     bool has_playing = false;
     float listening = 0.0f; // seconds on air since it started
+    // Live rewind: how much is kept, how far behind live, paused or not.
+    radio_timeshift_status_t shift{};
     // Counts every change of the catalogue (a sync, a search that landed).
     unsigned revision = 0;
     std::vector<radio_facet_t> countries;
@@ -75,6 +79,12 @@ class Session
     void load_settings();
     void save_settings() const;
     void apply_audio() const;
+
+    // Behind the live edge, or paused.
+    bool shifted() const
+    {
+        return shift.paused || shift.behind_seconds > 0.05f;
+    }
 
     // Connecting, buffering, playing or stopping.
     bool active() const;
@@ -128,6 +138,7 @@ class Session
     unsigned last_generation_ = 0;
     bool last_refreshing_ = false;
     radio_playback_state_t last_state_ = RADIO_PLAYBACK_STOPPED;
+    unsigned clip_serial_ = 0;
 };
 
 } // namespace radio

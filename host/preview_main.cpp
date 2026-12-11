@@ -142,6 +142,18 @@ constexpr Step kTour[] = {
     {1, hui::Action::west, kStill, nullptr},
     {14, hui::Action::west, kStill, nullptr},
     {90, kNone, kStill, "world-9-close"},
+    // Now Playing: live rewind.
+    {1, hui::Action::touch, kStill, nullptr},
+    {120, kNone, kStill, "player-1-live"},
+    {1, hui::Action::confirm, kStill, nullptr},
+    {150, kNone, kStill, "player-2-paused"},
+    {1, hui::Action::confirm, kStill, nullptr},
+    {20, hui::Action::page_prev, kStill, nullptr},
+    {20, hui::Action::page_prev, kStill, nullptr},
+    {20, hui::Action::page_prev, kStill, nullptr},
+    {8, kNone, kStill, "player-3-rewound"},
+    {1, hui::Action::north, kStill, nullptr},
+    {40, kNone, kStill, "player-4-clip"},
 };
 
 } // namespace

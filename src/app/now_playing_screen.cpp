@@ -35,11 +35,40 @@ constexpr float kTransportY = 924.0f;
 constexpr float kMainRadius = 56.0f;
 constexpr float kButtonRadius = 34.0f;
 constexpr float kControlOffset[] = {-230.0f, -130.0f, 0.0f, 130.0f, 230.0f};
-constexpr unsigned kWindow = 40; // stations the list holds around the one on air
-constexpr unsigned kLead = 3;    // ... of which this many come before it
+constexpr unsigned kWindow = 40;   // stations the list holds around the one on air
+constexpr unsigned kLead = 3;      // ... of which this many come before it
+constexpr float kSeekStep = 15.0f; // seconds a press moves
+constexpr float kClipSeconds = 30.0f;
 
 constexpr const char *kListName[] = {"Popular", "Trending", "Top rated", "Favorites",
                                      "Search results"};
+
+void pause_icon(gfx::DrawList &list, float cx, float cy, float size, Color color)
+{
+    const float w = size * 0.28f;
+    const float h = size * 0.86f;
+    list.rounded_rect({cx - size * 0.36f, cy - h * 0.5f, w, h}, w * 0.3f, color);
+    list.rounded_rect({cx + size * 0.08f, cy - h * 0.5f, w, h}, w * 0.3f, color);
+}
+
+// A curved arrow round "15": back when direction is -1, on when 1.
+void jump_icon(gfx::DrawList &list, const ui::Fonts &fonts, float cx, float cy, float size,
+               float direction, Color color)
+{
+    constexpr float kPiF = 3.14159265f;
+    const float r = size * 0.62f;
+    const float start = direction < 0.0f ? -kPiF * 0.42f : kPiF * 0.42f + kPiF;
+    // The arc only sweeps one way: going back, it is drawn from its far end.
+    constexpr float kSweep = kPiF * 1.55f;
+    list.arc(cx, cy, r, 2.5f, direction < 0.0f ? start - kSweep : start, kSweep, color);
+    // The head sits where the arc starts, at the top.
+    const float hx = cx + std::cos(start) * (r - 1.25f);
+    const float hy = cy + std::sin(start) * (r - 1.25f);
+    list.triangle({hx - 6.0f, hy - 6.0f, 12.0f, 12.0f}, color, 0.0f,
+                  direction < 0.0f ? -1.5708f : 1.5708f);
+    ui::text(list, fonts.semibold, "15", cx, baseline_for(cy, size * 0.5f), size * 0.5f, color,
+             gfx::Align::center);
+}
 
 void format_time(char *out, std::size_t size, float seconds)
 {
@@ -182,10 +211,43 @@ void NowPlayingScreen::turn(int direction, ui::Feedback &feedback)
         refuse(feedback, static_cast<float>(direction));
         return;
     }
-    press_[direction < 0 ? kPrevious : kNext].trigger();
-    feedback.play(audio::Cue::tab, direction > 0 ? 1.04f : 0.96f,
-                  ui::pan_for_x(layout().cx + kControlOffset[direction < 0 ? kPrevious : kNext]));
+    feedback.play(audio::Cue::tab, direction > 0 ? 1.04f : 0.96f, direction > 0 ? 0.4f : -0.4f);
     session_.zap(direction);
+}
+
+void NowPlayingScreen::seek(float seconds, ui::Feedback &feedback)
+{
+    const radio_timeshift_status_t &shift = session_.shift;
+    const bool can = session_.active() && shift.capacity_seconds > 0.0f &&
+                     (seconds < 0.0f ? shift.stored_seconds - shift.behind_seconds > 0.5f
+                                     : shift.behind_seconds > 0.05f);
+    if (!can)
+    {
+        refuse(feedback, seconds < 0.0f ? -1.0f : 1.0f);
+        return;
+    }
+    press_[seconds < 0.0f ? kBack : kForward].trigger();
+    feedback.play(audio::Cue::focus, seconds < 0.0f ? 0.92f : 1.08f,
+                  ui::pan_for_x(layout().cx + kControlOffset[seconds < 0.0f ? kBack : kForward]));
+    // Going on past the edge stops there: from then on it plays live.
+    radio_service_timeshift_seek(seconds);
+    seeked_by_ = seconds;
+    seeked_.trigger();
+}
+
+void NowPlayingScreen::save_clip(ui::Feedback &feedback)
+{
+    if (!session_.active() ||
+        session_.shift.stored_seconds - session_.shift.behind_seconds < 1.0f ||
+        !radio_service_save_clip(kClipSeconds))
+    {
+        refuse(feedback, 0.0f);
+        return;
+    }
+    feedback.play(audio::Cue::select);
+    feedback.rumble(0.35f, 0.06f);
+    session_.toasts.push(ui::StatusKind::info, "Saving a clip",
+                         "The last 30 seconds you heard, as a WAV file.", 2.5f);
 }
 
 void NowPlayingScreen::favorite(ui::Feedback &feedback)
@@ -207,15 +269,22 @@ void NowPlayingScreen::activate(int control, ui::Feedback &feedback)
     case kFavorite:
         favorite(feedback);
         break;
-    case kPrevious:
-        turn(-1, feedback);
+    case kBack:
+        seek(-kSeekStep, feedback);
         break;
-    case kNext:
-        turn(1, feedback);
+    case kForward:
+        seek(kSeekStep, feedback);
         break;
     case kMain:
         press_[kMain].trigger();
-        if (session_.active())
+        if (session_.active() && session_.shift.capacity_seconds > 0.0f)
+        {
+            // Paused, the station keeps coming in: play picks up where it stopped.
+            const bool pause = !session_.shift.paused;
+            feedback.play(pause ? audio::Cue::back : audio::Cue::select);
+            radio_service_timeshift_pause(pause);
+        }
+        else if (session_.active())
         {
             feedback.play(audio::Cue::back);
             session_.stop();
@@ -253,6 +322,32 @@ NowPlayingScreen::Result NowPlayingScreen::handle(const InputFrame &input, ui::F
     }
     if (input.is_pressed(Action::west))
         favorite(feedback);
+    if (input.is_pressed(Action::north))
+        save_clip(feedback);
+    if (input.is_pressed(Action::touch) && session_.active())
+    {
+        feedback.play(audio::Cue::back);
+        session_.stop();
+    }
+    // L1 / R1: a press moves 15 seconds; held, it keeps moving, faster.
+    const int hold = input.is_held(Action::page_next)   ? 1
+                     : input.is_held(Action::page_prev) ? -1
+                                                        : 0;
+    if (input.is_pressed(Action::page_next) || input.is_pressed(Action::page_prev))
+    {
+        hold_ = 0.0f;
+        hold_step_ = 0.45f;
+        seek(static_cast<float>(hold) * kSeekStep, feedback);
+    }
+    else if (hold != 0)
+    {
+        hold_ += frame_dt_;
+        if (hold_ >= hold_step_)
+        {
+            hold_step_ = hold_ + std::max(0.08f, 0.3f - hold_ * 0.06f);
+            seek(static_cast<float>(hold) * kSeekStep, feedback);
+        }
+    }
     if (input.is_pressed(Action::jump_next))
         turn(1, feedback);
     else if (input.is_pressed(Action::jump_prev))
@@ -355,6 +450,7 @@ void NowPlayingScreen::rebuild_list()
 void NowPlayingScreen::update(float dt)
 {
     age_ += dt;
+    frame_dt_ = dt;
     const bool reduced = session_.settings.reduced_motion;
 
     // ---- a change of station cross-fades ----
@@ -401,6 +497,11 @@ void NowPlayingScreen::update(float dt)
         press.update(dt, 10.0f);
     nudge_.update(dt, 9.0f);
     star_.update(dt, 5.0f);
+    seeked_.update(dt, 3.0f);
+    const radio_timeshift_status_t &shift = session_.shift;
+    cursor_.target =
+        shift.capacity_seconds > 0.0f ? 1.0f - shift.behind_seconds / shift.capacity_seconds : 1.0f;
+    cursor_.update(dt, reduced ? 60.0f : 18.0f);
 
     const bool waiting = session_.status.playback_state == RADIO_PLAYBACK_CONNECTING ||
                          session_.status.playback_state == RADIO_PLAYBACK_BUFFERING;
@@ -549,12 +650,15 @@ void NowPlayingScreen::draw_info(ui::Canvas &canvas, const Layout &l) const
     {
     case RADIO_PLAYBACK_PLAYING:
     {
-        const Rect chip{x, cy - 18.0f, 98.0f, 36.0f};
-        list.bordered_rect(chip, 18.0f, tone::live.with_alpha(0.1f), 1.5f,
-                           tone::live.with_alpha(0.6f));
-        list.circle(chip.x + 20.0f, cy, 5.0f, tone::live);
-        ui::text(list, fonts.semibold, "LIVE", chip.x + 34.0f, baseline_for(cy, 16.0f), 16.0f,
-                 tone::live, gfx::Align::left, 2.0f);
+        // Behind the edge it is a replay, and says so.
+        const bool shifted = session_.shifted();
+        const char *label = session_.shift.paused ? "PAUSED" : (shifted ? "REPLAY" : "LIVE");
+        const Color tint = shifted ? tone::gold : tone::live;
+        const Rect chip{x, cy - 18.0f, shifted ? 128.0f : 98.0f, 36.0f};
+        list.bordered_rect(chip, 18.0f, tint.with_alpha(0.1f), 1.5f, tint.with_alpha(0.6f));
+        list.circle(chip.x + 20.0f, cy, 5.0f, tint);
+        ui::text(list, fonts.semibold, label, chip.x + 34.0f, baseline_for(cy, 16.0f), 16.0f, tint,
+                 gfx::Align::left, 2.0f);
         word_x = x + chip.w + 18.0f;
         word_color = gfx::mix(accent_.value(), kWhite, 0.3f);
         break;
@@ -666,23 +770,66 @@ void NowPlayingScreen::draw_on_air(ui::Canvas &canvas, const Layout &l) const
     if (shown_.hls != 0U)
         draw_chip(paint, at, facts, "HLS");
 
-    // ---- the line: a live stream has no position, only time on air ----
+    // ---- the line: what can be replayed, with the live edge at its end ----
     const float y = kLineY + slide(in, 24.0f);
     const Rect bar{l.x, y - 3.0f, l.w, 6.0f};
     list.rounded_rect(bar, 3.0f, kWhite.with_alpha(0.14f));
+    const radio_timeshift_status_t &shift = session_.shift;
+    const bool rewind = shift.capacity_seconds > 0.0f && session_.active();
+    const float end = bar.x + bar.w;
+    const float kept =
+        rewind ? std::clamp(shift.stored_seconds / shift.capacity_seconds, 0.0f, 1.0f) : 1.0f;
+    const float start = end - bar.w * kept;
+    const float knob = rewind ? bar.x + bar.w * std::clamp(cursor_.value, 1.0f - kept, 1.0f) : end;
     if (live > 0.01f)
     {
-        list.gradient_rect_h(bar, 3.0f, accent.with_alpha(0.12f * live), accent.with_alpha(live));
-        const float end = bar.x + bar.w;
-        list.glow({end - 10.0f, y - 10.0f, 20.0f, 20.0f}, 10.0f, 14.0f + 10.0f * glow_.value,
+        // Kept and heard in the station's colour; kept and still to come paler.
+        if (knob - start > 1.0f)
+            list.gradient_rect_h({start, bar.y, knob - start, bar.h}, 3.0f,
+                                 accent.with_alpha(0.12f * live), accent.with_alpha(live));
+        if (end - knob > 1.0f)
+            list.rounded_rect({knob, bar.y, end - knob, bar.h}, 3.0f,
+                              kWhite.with_alpha(0.36f * live));
+        if (rewind)
+        {
+            // A tick each minute back from the edge.
+            for (float back = 60.0f; back < shift.stored_seconds; back += 60.0f)
+            {
+                const float tx = end - bar.w * (back / shift.capacity_seconds);
+                list.rounded_rect({tx - 1.0f, y - 9.0f, 2.0f, 18.0f}, 1.0f,
+                                  kWhite.with_alpha(0.2f * live));
+            }
+            if (end - knob > 2.0f)
+                list.circle(end, y, 5.0f, tone::live.with_alpha(live));
+        }
+        list.glow({knob - 10.0f, y - 10.0f, 20.0f, 20.0f}, 10.0f, 14.0f + 10.0f * glow_.value,
                   accent.with_alpha(0.5f * live));
-        list.circle(end, y, 10.0f, kWhite.with_alpha(live));
+        list.circle(knob, y, 10.0f, kWhite.with_alpha(live));
+        if (seeked_.value > 0.01f)
+        {
+            char step[16];
+            std::snprintf(step, sizeof(step), "%+.0f s", static_cast<double>(seeked_by_));
+            ui::text(list, fonts.semibold, step, knob, y - 22.0f - 10.0f * (1.0f - seeked_.value),
+                     22.0f, kWhite.with_alpha(seeked_.value), gfx::Align::center);
+        }
     }
-    if (session_.on_air())
+    char clock[24];
+    if (session_.on_air() && session_.shifted())
     {
-        char clock[24];
+        format_time(clock, sizeof(clock), shift.behind_seconds);
+        std::snprintf(text, sizeof(text), "%s behind live", clock);
+    }
+    else if (session_.on_air())
+    {
         format_time(clock, sizeof(clock), session_.listening);
         std::snprintf(text, sizeof(text), "%s on air", clock);
+        if (rewind && shift.stored_seconds >= 1.0f)
+        {
+            char kept_text[24];
+            format_time(kept_text, sizeof(kept_text), shift.stored_seconds);
+            const std::size_t used = std::strlen(text);
+            std::snprintf(text + used, sizeof(text) - used, "  ·  %s to rewind", kept_text);
+        }
     }
     else
     {
@@ -693,9 +840,14 @@ void NowPlayingScreen::draw_on_air(ui::Canvas &canvas, const Layout &l) const
                                           : "Not playing");
     }
     ui::text(list, fonts.mono, text, l.x, y + 40.0f, 22.0f, kWhite.with_alpha(0.86f));
-    const char *end = session_.on_air() ? "LIVE" : (session_.active() ? "TUNING" : "OFF AIR");
-    ui::text(list, fonts.mono, end, l.x + l.w, y + 40.0f, 22.0f,
-             session_.on_air() ? accent : kWhite.with_alpha(0.5f), gfx::Align::right);
+    const char *edge = !session_.on_air()   ? (session_.active() ? "TUNING" : "OFF AIR")
+                       : shift.paused       ? "PAUSED"
+                       : session_.shifted() ? "REPLAY"
+                                            : "LIVE";
+    const Color edge_color = !session_.on_air()   ? kWhite.with_alpha(0.5f)
+                             : session_.shifted() ? tone::gold
+                                                  : accent;
+    ui::text(list, fonts.mono, edge, l.x + l.w, y + 40.0f, 22.0f, edge_color, gfx::Align::right);
     list.pop_opacity();
 }
 
@@ -723,7 +875,10 @@ void NowPlayingScreen::draw_transport(ui::Canvas &canvas, const Layout &l) const
                 {cx - kMainRadius, y - kMainRadius + 8.0f, kMainRadius * 2.0f, kMainRadius * 2.0f},
                 kMainRadius, 18.0f, Color::rgb(0x000000, 0.4f));
             list.circle(cx, y, kMainRadius, kWhite);
-            if (session_.active())
+            const bool pausable = session_.active() && session_.shift.capacity_seconds > 0.0f;
+            if (pausable && !session_.shift.paused)
+                pause_icon(list, cx, y, 38.0f, tone::ink);
+            else if (session_.active() && !pausable)
                 draw_stop_icon(list, cx, y, 38.0f, tone::ink);
             else
                 draw_play_icon(list, cx, y, 40.0f, tone::ink);
@@ -731,8 +886,11 @@ void NowPlayingScreen::draw_transport(ui::Canvas &canvas, const Layout &l) const
         else
         {
             const bool lit = i == kList && list_open_;
+            const radio_timeshift_status_t &shift = session_.shift;
+            const bool rewind = session_.active() && shift.capacity_seconds > 0.0f;
             const bool dead =
-                (i == kPrevious && !session_.can_zap(-1)) || (i == kNext && !session_.can_zap(1));
+                (i == kBack && (!rewind || shift.stored_seconds - shift.behind_seconds < 0.5f)) ||
+                (i == kForward && (!rewind || !session_.shifted()));
             list.circle(cx, y, kButtonRadius, kWhite.with_alpha(focused ? 0.18f : 0.08f));
             list.ring(cx, y, kButtonRadius, 1.5f, kWhite.with_alpha(0.16f));
             // Opaque on purpose: an icon is several strokes that overlap.
@@ -745,7 +903,7 @@ void NowPlayingScreen::draw_transport(ui::Canvas &canvas, const Layout &l) const
             else if (i == kList)
                 draw_list_icon(list, cx, y, 22.0f, ink);
             else
-                draw_skip_icon(list, cx, y, 24.0f, i == kNext ? 1.0f : -1.0f, ink);
+                jump_icon(list, canvas.fonts, cx, y, 24.0f, i == kForward ? 1.0f : -1.0f, ink);
             if (lit)
                 list.circle(cx, y + kButtonRadius + 14.0f, 4.0f, accent);
         }
@@ -840,8 +998,8 @@ void NowPlayingScreen::draw(ui::Canvas &canvas) const
 
 int NowPlayingScreen::hints(ui::Hint *out, int capacity) const
 {
-    constexpr const char *kLabels[kControls] = {"Favorite", "Previous station", "Stop",
-                                                "Next station", "Hide list"};
+    constexpr const char *kLabels[kControls] = {"Favorite", "Back 15 s", "Pause", "On 15 s",
+                                                "Hide list"};
     int count = 0;
     const auto add = [&](ui::Hint hint)
     {
@@ -855,14 +1013,24 @@ int NowPlayingScreen::hints(ui::Hint *out, int capacity) const
         return count;
     }
     const char *label = kLabels[button_];
-    if (button_ == kMain && !session_.active())
+    const bool pausable = session_.active() && session_.shift.capacity_seconds > 0.0f;
+    if (button_ == kMain && (!session_.active() || (pausable && session_.shift.paused)))
         label = "Play";
+    else if (button_ == kMain && !pausable)
+        label = "Stop";
     else if (button_ == kList && !list_open_)
         label = "Show list";
     else if (button_ == kFavorite && is_favorite_)
         label = "Unfavorite";
     add({ui::Button::cross, label});
-    add({ui::Button::l2, "Previous / next", ui::Button::r2});
+    if (pausable)
+    {
+        add({ui::Button::l1, "Rewind", ui::Button::r1});
+        add({ui::Button::triangle, "Save clip"});
+    }
+    add({ui::Button::l2, "Station", ui::Button::r2});
+    if (session_.active())
+        add({ui::Button::touchpad, "Stop"});
     add({ui::Button::circle, "Back"});
     return count;
 }

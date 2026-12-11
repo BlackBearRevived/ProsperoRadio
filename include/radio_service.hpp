@@ -89,6 +89,35 @@ struct radio_service_status_t {
     bool searching;
 };
 
+// Live rewind: the station's last minutes, kept in memory as it plays.
+enum radio_clip_state_t {
+    RADIO_CLIP_IDLE,
+    RADIO_CLIP_SAVING,
+    RADIO_CLIP_SAVED,
+    RADIO_CLIP_FAILED
+};
+
+struct radio_timeshift_status_t {
+    float capacity_seconds; // how much the ring can hold; 0 when there is none
+    float stored_seconds;   // how much of the station it holds now
+    float behind_seconds;   // how far behind the live edge the listener is
+    bool paused;
+    radio_clip_state_t clip_state;
+    unsigned clip_serial; // counts the clips finished, saved or not
+    char clip_path[160];  // where the last clip went
+};
+
+void radio_service_get_timeshift(radio_timeshift_status_t * out_status);
+// Sets the ring's size; takes effect when the next station starts.
+void radio_service_set_timeshift_minutes(unsigned minutes);
+void radio_service_timeshift_pause(bool paused);
+// Moves what is heard: back for negative seconds, toward live for positive.
+void radio_service_timeshift_seek(float seconds);
+void radio_service_timeshift_go_live(void);
+// Writes the `seconds` heard last (before the cursor) to a WAV file in the
+// clips folder, on a thread of its own. False when nothing can be saved.
+bool radio_service_save_clip(float seconds);
+
 bool radio_service_init(void);
 void radio_service_shutdown(void);
 void radio_service_get_status(radio_service_status_t * out_status);

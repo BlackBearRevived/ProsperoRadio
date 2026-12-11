@@ -66,6 +66,8 @@ void Session::load_settings()
                 settings.balance = std::clamp(value, -1.0f, 1.0f);
             else if (key == "mono")
                 settings.mono = value != 0.0f;
+            else if (key == "rewind_minutes")
+                settings.rewind_minutes = std::clamp(static_cast<int>(value) / 10 * 10, 10, 30);
         }
     }
     apply_audio();
@@ -73,14 +75,16 @@ void Session::load_settings()
 
 void Session::save_settings() const
 {
-    char text[400];
+    char text[440];
     std::snprintf(text, sizeof(text),
                   "reduced_motion=%d\ninterface_sounds=%d\nquiet_while_playing=%d\n"
-                  "volume=%.2f\nbass_db=%.0f\ntreble_db=%.0f\nbalance=%.2f\nmono=%d\n",
+                  "volume=%.2f\nbass_db=%.0f\ntreble_db=%.0f\nbalance=%.2f\nmono=%d\n"
+                  "rewind_minutes=%d\n",
                   settings.reduced_motion ? 1 : 0, settings.interface_sounds ? 1 : 0,
                   settings.quiet_while_playing ? 1 : 0, static_cast<double>(settings.volume),
                   static_cast<double>(settings.bass_db), static_cast<double>(settings.treble_db),
-                  static_cast<double>(settings.balance), settings.mono ? 1 : 0);
+                  static_cast<double>(settings.balance), settings.mono ? 1 : 0,
+                  settings.rewind_minutes);
     radio_settings_save(text);
 }
 
@@ -93,6 +97,7 @@ void Session::apply_audio() const
     audio.balance = settings.balance;
     audio.mono = settings.mono;
     radio_audio_configure(audio);
+    radio_service_set_timeshift_minutes(static_cast<unsigned>(settings.rewind_minutes));
 }
 
 bool Session::active() const
@@ -162,6 +167,23 @@ void Session::poll(float dt)
         start_pending();
         radio_service_get_status(&status);
     }
+
+    radio_service_get_timeshift(&shift);
+    if (polled_ && shift.clip_serial != clip_serial_)
+    {
+        if (shift.clip_state == RADIO_CLIP_SAVED)
+        {
+            const char *slash = std::strrchr(shift.clip_path, '/');
+            toasts.push(ui::StatusKind::success, "Clip saved",
+                        slash != nullptr ? slash + 1 : shift.clip_path, 5.0f);
+        }
+        else
+        {
+            toasts.push(ui::StatusKind::danger, "The clip could not be saved",
+                        "There may be no room left on the console.", 5.0f);
+        }
+    }
+    clip_serial_ = shift.clip_serial;
 
     if (status.playback_state == RADIO_PLAYBACK_PLAYING)
         listening += dt;
