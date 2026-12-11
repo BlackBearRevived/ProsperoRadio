@@ -60,6 +60,29 @@ TEST(RadioSun, ElevationIsOverheadUnderTheSunAndBelowOnTheOtherSide)
     EXPECT_NEAR(sun_elevation(sun, 0.0f, sun.longitude + 90.0f), 0.0f, 0.01f);
 }
 
+TEST(RadioSun, TerminatorLatitudeIsWhereTheSunHasThatHeight)
+{
+    for (const std::int64_t when : {kJuneNoon, kDecemberNoon, kNovemberNoon + 5 * 3600})
+    {
+        const radio::SubsolarPoint sun = subsolar_point(when);
+        const float pole = sun.latitude >= 0.0f ? -90.0f : 90.0f;
+        for (float lon = -180.0f; lon < 180.0f; lon += 7.5f)
+        {
+            for (const float height : {0.0f, -6.0f, -12.0f})
+            {
+                if (sun_elevation(sun, pole, lon) >= height)
+                    continue;
+                const float lat = radio::terminator_latitude(sun, lon, height, pole);
+                EXPECT_NEAR(sun_elevation(sun, lat, lon), height, 0.05f) << lon;
+                // Night towards the dark pole, day the other way.
+                const float step = pole < 0.0f ? -1.0f : 1.0f;
+                if (std::fabs(lat + step) < 90.0f)
+                    EXPECT_LT(sun_elevation(sun, lat + step, lon), height + 0.01f) << lon;
+            }
+        }
+    }
+}
+
 TEST(RadioSun, SolarHourAndMorning)
 {
     const radio::SubsolarPoint sun = subsolar_point(kJuneNoon);

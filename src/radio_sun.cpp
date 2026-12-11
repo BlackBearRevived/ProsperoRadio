@@ -58,6 +58,38 @@ float sun_elevation(const SubsolarPoint &sun, float latitude, float longitude)
     return static_cast<float>(std::asin(std::clamp(s, -1.0, 1.0)) / kRad);
 }
 
+float terminator_latitude(const SubsolarPoint &sun, float longitude, float elevation,
+                          float dark_pole)
+{
+    // sin(height) = A sin(lat) + B cos(lat) = R sin(lat + a): solved for lat.
+    const double dec = sun.latitude * kRad;
+    const double hour = (static_cast<double>(longitude) - sun.longitude) * kRad;
+    const double a = std::sin(dec);
+    const double b = std::cos(dec) * std::cos(hour);
+    const double r = std::hypot(a, b);
+    if (r < 1e-9)
+        return dark_pole;
+    const double phase = std::atan2(b, a);
+    const double s = std::asin(std::clamp(std::sin(elevation * kRad) / r, -1.0, 1.0));
+    const double pole = dark_pole * kRad;
+    double best = pole;
+    double best_gap = 1e9;
+    for (const double root : {s - phase, kPi - s - phase})
+    {
+        const double lat = wrap180(root / kRad) * kRad;
+        if (std::fabs(lat) > kPi / 2.0 + 1e-9)
+            continue;
+        // Of the crossings, the one nearest the dark pole.
+        const double gap = std::fabs(lat - pole);
+        if (gap < best_gap)
+        {
+            best_gap = gap;
+            best = lat;
+        }
+    }
+    return static_cast<float>(best / kRad);
+}
+
 float solar_hour(const SubsolarPoint &sun, float longitude)
 {
     double hour = 12.0 + wrap180(static_cast<double>(longitude) - sun.longitude) / 15.0;

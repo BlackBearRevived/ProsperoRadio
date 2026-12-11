@@ -452,20 +452,7 @@ void WorldMap::draw_night(gfx::DrawList &list, const View &v) const
             float lat = pole; // no night in this column
             if (sun_elevation(sun_, pole, lon) < threshold)
             {
-                // From the dark pole the height rises to its peak, then may
-                // fall to the other pole, where it is still above the
-                // horizon: it crosses the threshold once on the way.
-                float dark = pole;
-                float light = -pole;
-                for (int k = 0; k < 18; ++k)
-                {
-                    const float mid = 0.5f * (dark + light);
-                    if (sun_elevation(sun_, mid, lon) < threshold)
-                        dark = mid;
-                    else
-                        light = mid;
-                }
-                lat = 0.5f * (dark + light);
+                lat = terminator_latitude(sun_, lon, threshold, pole);
             }
             float y = v.y(-lat);
             y = std::clamp(y, v.plot.y - 4.0f, v.plot.y + v.plot.h + 4.0f);
