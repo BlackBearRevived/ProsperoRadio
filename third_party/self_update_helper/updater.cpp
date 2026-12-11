@@ -51,6 +51,13 @@ bool content_version(const std::string &text)
     return update_check_version_parse(text.c_str(), parts) == 1;
 }
 
+// 1.000.010 and 01.000.010 name the same version.
+bool same_version(const std::string &a, const std::string &b)
+{
+    int comparable = 0;
+    return update_check_version_compare(a.c_str(), b.c_str(), &comparable) == 0 && comparable;
+}
+
 bool newer(const std::string &available, const std::string &installed)
 {
     int comparable = 0;
@@ -550,7 +557,7 @@ int run(const Environment &environment, const Io &io)
         return 1;
     }
     const std::string target = copies[0].path;
-    if (copies[0].version != installed)
+    if (!same_version(copies[0].version, installed))
     {
         session.say("fail The installed files aren't the version that is running\n");
         return 1;
@@ -642,7 +649,7 @@ int run(const Environment &environment, const Io &io)
 
     std::string staged_title, staged_version;
     if (!read_param(staged, staged_title, staged_version) || staged_title != title ||
-        staged_version != available)
+        !same_version(staged_version, available))
         return fail("The download isn't the version the catalog lists");
     session.say("p " + std::to_string(info.unpacked) + " " + std::to_string(info.unpacked) + "\n");
     if (!session.say("staged\n"))

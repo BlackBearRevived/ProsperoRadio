@@ -1,76 +1,83 @@
 #!/usr/bin/env python3
-# ProsperoRadio (from ProsperoEden) - Build and verify the pinned upstream Lapy helper.
+# ProsperoRadio - Build the pinned upstream Lapy one-shot helper.
 # Copyright (C) 2026 BlackBearReloaded
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Builds upstream Lapy's own one-shot helper for this title and verifies it.
+"""Build and verify upstream Lapy's exact-title elfldr helper.
 
-usage: tools/build-lapy-helper.py
-
-The helper is built by upstream's `owned-helper` target from the sources
-tools/fetch-lapy.sh pinned; nothing of Lapy's privileged code is copied or
-changed here. The result (lapy.elf, its manifest and Lapy's licence) lands in
-build/lapy-owned-helper, and only after the manifest's title, mode, hashes and
-required feature have been checked.
+Lapy, its logging header and the PS5 payload SDK it builds with are pinned in
+deps.json; tools/deps.py fetches and verifies them and refuses a Lapy checkout
+with local changes, so privileged code is only ever built from the pin.
 """
 
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TITLE = json.loads((ROOT / "sce_sys/param.json").read_text())["titleId"]
-LAPY = ROOT / ".deps/PS5-Lapy-JB-Daemon-57fcc19"
-PS5LOG = ROOT / ".deps/lapy-ps5log-1ae1f918"
-SDK = ROOT / ".deps/lapy-ps5-payload-sdk-v0.42"
-SOURCE = LAPY / f"build/owned_root_helper-{TITLE}"
-OUTPUT = ROOT / "build/lapy-owned-helper"
 
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def main():
-    subprocess.run(["bash", str(ROOT / "tools/fetch-lapy.sh")], check=True,
-                   stdout=subprocess.DEVNULL)
-    environment = os.environ.copy()
-    environment.update(PS5_PAYLOAD_SDK=str(SDK), LOGGING_CLIENT=str(PS5LOG))
-    subprocess.run(["make", "owned-helper", f"TARGET_TITLE={TITLE}"], cwd=LAPY,
-                   env=environment, check=True, stdout=subprocess.DEVNULL)
+def fetch(*names):
+    """Place the named deps.json entries and return their paths."""
+    result = subprocess.run([sys.executable, str(ROOT / "tools/deps.py"), "fetch", "--print", *names],
+                            check=True, stdout=subprocess.PIPE, text=True)
+    return [Path(line) for line in result.stdout.splitlines()]
 
-    elf = SOURCE / "lapy.elf"
-    manifest_path = SOURCE / "lapy-manifest.json"
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("title")
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    if not re.fullmatch(r"PPSA[0-9]{5}", args.title):
+        parser.error("title must use PPSA followed by five digits")
+
+    sdk, lapy, ps5log = fetch("ps5-payload-sdk", "ps5-lapy-bootstrap", "ps5log")
+    environment = os.environ.copy()
+    environment.update(PS5_PAYLOAD_SDK=str(sdk), LOGGING_CLIENT=str(ps5log.parent))
+    subprocess.run(["make", "owned-helper", f"TARGET_TITLE={args.title}"], cwd=lapy,
+                   env=environment, check=True)
+
+    source = lapy / f"build/owned_root_helper-{args.title}"
+    elf = source / "lapy.elf"
+    manifest_path = source / "lapy-manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    protocol = LAPY / "source/lapy_elevation_protocol.h"
-    required = {
+    expected = {
         "schema": "lapy-owned-build/1",
-        "target_title": TITLE,
+        "target_title": args.title,
         "mode": "elf-helper",
         "max_requests": 1,
         "service": False,
         "require_client_result": False,
         "console_validated": False,
     }
-    for key, expected in required.items():
-        if manifest.get(key) != expected:
-            raise RuntimeError(f"Lapy manifest {key}: {manifest.get(key)!r}, expected {expected!r}")
+    for key, value in expected.items():
+        if manifest.get(key) != value:
+            raise RuntimeError(f"Lapy manifest {key}: {manifest.get(key)!r}, expected {value!r}")
     if manifest.get("features") != ["root_layout_probe_retry"]:
         raise RuntimeError("Lapy helper lacks the required root-layout retry feature")
     if manifest.get("elf_sha256") != digest(elf):
-        raise RuntimeError("Lapy helper differs from its upstream build manifest")
-    if manifest.get("protocol_sha256") != digest(protocol):
-        raise RuntimeError("Lapy protocol differs from its upstream build manifest")
+        raise RuntimeError("Lapy helper differs from its generated manifest")
+    if manifest.get("protocol_sha256") != digest(lapy / "source/lapy_elevation_protocol.h"):
+        raise RuntimeError("Lapy helper protocol differs from the pinned checkout's protocol")
     if elf.read_bytes()[:6] != b"\x7fELF\x02\x01":
         raise RuntimeError("Lapy helper is not a little-endian ELF64")
 
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(elf, OUTPUT / "lapy.elf")
-    shutil.copy2(manifest_path, OUTPUT / "lapy-manifest.json")
-    shutil.copy2(LAPY / "LICENSE", OUTPUT / "LICENSE.Lapy")
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(elf, output / "lapy.elf")
+    shutil.copy2(manifest_path, output / "lapy-manifest.json")
+    shutil.copy2(lapy / "LICENSE", output / "Lapy-MIT.txt")
     print(f"Lapy helper verified: {manifest['build_id']} {manifest['elf_sha256']}")
 
 

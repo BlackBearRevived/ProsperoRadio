@@ -502,6 +502,7 @@ float Font::layout(std::string_view text, float x, float y, float size, Align al
         if (glyph.w == 0 || glyph.h == 0)
             return;
         GlyphQuad quad;
+        quad.range = sdf_range(size);
         quad.x0 = at_x + glyph.offset_x * scale;
         quad.y0 = at_y + glyph.offset_y * scale;
         quad.x1 = quad.x0 + static_cast<float>(glyph.w) * scale;
@@ -581,6 +582,7 @@ float Font::layout(std::string_view text, float x, float y, float size, Align al
             if (placed.w == 0)
                 continue;
             GlyphQuad quad;
+            quad.range = sdf_range(size);
             quad.x0 = at_x + placed.offset_x * system_scale;
             quad.y0 = at_y + placed.offset_y * system_scale;
             quad.x1 = quad.x0 + static_cast<float>(placed.w) * system_scale;

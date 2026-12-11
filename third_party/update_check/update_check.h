@@ -47,7 +47,7 @@ extern "C"
  * networks that block that site. They hold the same answers. Each place has its own signed
  * manifest, because icon addresses inside the files name the place they are served from. */
 #define UPDATE_CHECK_API "https://" UPDATE_CHECK_HOST "/api/v1/"
-#define UPDATE_CHECK_MIRROR_API "https://blackbearreloaded.github.io/ps5-homebrew-catalog/api/v1/"
+#define UPDATE_CHECK_MIRROR_API "https://darkxex.github.io/ps5-homebrew-catalog/api/v1/"
 #define UPDATE_CHECK_ORIGINS 2
 #define UPDATE_CHECK_MAX_RESPONSE 65536u
 
@@ -62,7 +62,7 @@ extern "C"
     {
         UPDATE_CHECK_OK = 0,
         UPDATE_CHECK_BAD_ARGUMENT = 1,          /* title ID or buffer not usable */
-        UPDATE_CHECK_BAD_INSTALLED_VERSION = 2, /* not NN.NNN.NNN */
+        UPDATE_CHECK_BAD_INSTALLED_VERSION = 2, /* not N.NNN.NNN or NN.NNN.NNN */
         UPDATE_CHECK_NETWORK = 3,               /* the request failed; see platform_error */
         UPDATE_CHECK_NOT_LISTED = 4,            /* HTTP 404: the app isn't in the catalog */
         UPDATE_CHECK_HTTP_STATUS = 5,           /* another HTTP status; see http_status */
@@ -94,7 +94,8 @@ extern "C"
 
     /* The pieces, usable and testable without a console. */
 
-    /* 1 when `text` is a content version (NN.NNN.NNN); `parts` then holds its three numbers. */
+    /* 1 when `text` is a content version (N.NNN.NNN or NN.NNN.NNN); `parts` then holds its three
+       numbers. */
     int update_check_version_parse(const char *text, unsigned parts[3]);
 
     /* Compares two content versions: negative, zero or positive like strcmp.

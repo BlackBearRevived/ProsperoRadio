@@ -21,7 +21,7 @@ zlib="$root/.deps/native/zlib/root/usr/include"
 pacbrew="$root/.deps/pacbrew/v0.40.2/sysroot/user/homebrew/include"
 bash "$root/tools/prepare-opengl.sh" >/dev/null
 ui_kit=$(bash "$root/tools/prepare-ui-kit.sh")
-harfbuzz=$(bash "$root/tools/fetch-harfbuzz.sh")
+harfbuzz=$(python3 "$root/tools/deps.py" fetch --print harfbuzz)
 app_includes=(-DSDL_MAIN_HANDLED -DSDL_STATIC_LIB -DGL_GLEXT_PROTOTYPES=1 \
     -I"$root/include" -I"$root/src" -I"$ui_kit/src" \
     -I"$root/vendor/ps5/sdl/include" -I"$root/vendor/ps5/sdl/include/SDL2" \

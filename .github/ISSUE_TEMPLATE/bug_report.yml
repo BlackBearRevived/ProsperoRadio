@@ -17,7 +17,7 @@ body:
     id: version
     attributes:
       label: "App version"
-      description: "The release you installed, for example 01.000.050"
+      description: "The release you installed, for example 1.000.050"
     validations:
       required: true
   - type: input

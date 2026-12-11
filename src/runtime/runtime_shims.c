@@ -32,7 +32,8 @@ int __wrap_sceSystemServiceHideSplashScreen(void)
     return g_splash_released ? __real_sceSystemServiceHideSplashScreen() : 0;
 }
 
-void radio_release_splash(void)
+/* The kit's sys::hide_splash_screen() calls this before it hides the picture. */
+void hui_release_splash(void)
 {
     g_splash_released = 1;
 }

@@ -20,6 +20,8 @@ struct GlyphQuad
 {
     float x0, y0, x1, y1;
     float u0, v0, u1, v1;
+    std::uint32_t texture = 0; // another atlas; 0: the font's own
+    float range = 0.0f;        // distance-field spread at the drawn size
 };
 
 enum class Align : std::uint8_t

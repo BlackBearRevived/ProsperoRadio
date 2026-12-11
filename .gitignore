@@ -21,3 +21,5 @@ dist/
 *.sprx
 *.prx
 *.pkg
+# Upstream sources tools/deps.py places from deps.json.
+third_party/miniz/

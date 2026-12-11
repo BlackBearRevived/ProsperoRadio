@@ -68,7 +68,7 @@ The picture shows ProsperoRadio running on a PlayStation 5 with a station on air
 | Shell title | `ProsperoRadio` |
 | Title ID | `PPSA99001` |
 | Category | Media |
-| Current release version | `01.000.011` |
+| Current release version | `1.000.011` |
 | Release-version source | [`sce_sys/param.json`](sce_sys/param.json) |
 | Writable data | `/data/prosperoradio` |
 
@@ -292,12 +292,13 @@ small C++ adapters. See [Template port notes](docs/TEMPLATE_PORT.md).
 
 `contentVersion` in [`sce_sys/param.json`](sce_sys/param.json) drives the
 packaged metadata, top-bar UI version, Git tag, and GitHub Release name. It
-uses PS5's exact `NN.NNN.NNN` format without a `v` prefix.
+is written `N.NNN.NNN` without a leading zero or a `v` prefix, and the tag is
+exactly that string.
 
 ```bash
 # After updating sce_sys/param.json and passing the local gates.
-git tag 01.000.005
-git push origin main 01.000.005
+git tag 1.000.012
+git push origin main 1.000.012
 ```
 
 The workflow rejects a mismatched tag. Full field meanings, Game/Media

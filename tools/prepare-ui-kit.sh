@@ -3,17 +3,15 @@
 # Copyright (C) 2026 BlackBearReloaded
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Fetches the pinned commit of the interface kit into .deps/ui-kit and stages
-# the sources the app compiles (ui-kit/kit-files.txt), with the app's
-# overrides and patches laid over them, under .deps/ui-kit/stage. Prints the
-# staged directory. UI_KIT_DIR uses a local kit checkout instead.
+# Places the interface kit pinned in deps.json (the ps5-homebrew-ui entry;
+# tools/deps.py fetches and verifies it) and stages the sources the app
+# compiles (ui-kit/kit-files.txt), with the app's overrides and patches laid
+# over them, under .deps/ui-kit/stage. Prints the staged directory.
+# UI_KIT_DIR uses a local kit checkout instead.
 
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-commit=327024dda0911bd1d03bf8beec80ba735b0977ea
-url=https://github.com/BlackBearRevived/ps5-homebrew-ui.git
-
 cache="$root/.deps/ui-kit"
 stage="$cache/stage"
 mkdir -p "$cache"
@@ -22,20 +20,8 @@ if [[ -n ${UI_KIT_DIR:-} ]]; then
     kit=$(realpath -e -- "$UI_KIT_DIR")
     identity="local $kit $(git -C "$kit" rev-parse HEAD 2>/dev/null || echo unknown) $(date +%s)"
 else
-    kit="$cache/checkout"
-    if [[ $(git -C "$kit" rev-parse HEAD 2>/dev/null || true) != "$commit" ]]; then
-        printf '==> [ui-kit] Fetching ps5-homebrew-ui %s\n' "${commit:0:7}" >&2
-        rm -rf -- "$kit"
-        git init --quiet "$kit"
-        git -C "$kit" remote add origin "$url"
-        git -C "$kit" fetch --quiet --depth 1 origin "$commit"
-        git -C "$kit" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
-    fi
-    [[ $(git -C "$kit" rev-parse HEAD) == "$commit" ]] || {
-        echo "ps5-homebrew-ui checkout is not the pinned commit" >&2
-        exit 2
-    }
-    identity="pinned $commit"
+    kit=$(python3 "$root/tools/deps.py" fetch --print ps5-homebrew-ui)
+    identity="pinned $(git -C "$kit" rev-parse HEAD)"
 fi
 
 # Staged again only when the kit or what is laid over it changed.
