@@ -79,7 +79,7 @@ The picture shows ProsperoRadio running on a PlayStation 5 with a station on air
 | Shell title | `ProsperoRadio` |
 | Title ID | `PPSA99001` |
 | Category | Media |
-| Current release version | `1.000.011` |
+| Current release version | `1.000.100` |
 | Release-version source | [`sce_sys/param.json`](sce_sys/param.json) |
 | Writable data | `/data/prosperoradio` |
 

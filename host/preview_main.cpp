@@ -239,7 +239,7 @@ int main(int argc, char **argv)
         return 1;
     hui::save::ensure_directory(output);
 
-    radio::App app(fonts, renderer.glass_texture(), "1.000.011");
+    radio::App app(fonts, renderer.glass_texture(), "1.000.100");
     if (argc > 3)
         app.set_app_icon(radio::load_app_icon(renderer.batch(), argv[3]));
     radio::Frame frame;
