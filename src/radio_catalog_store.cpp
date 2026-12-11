@@ -95,6 +95,19 @@ static bool prepare(radio_catalog_store_t *store, const char *sql, sqlite3_stmt 
     return set_error(store, sqlite3_prepare_v2(database(store), sql, -1, statement, nullptr));
 }
 
+/* The database as of now: changes made on this connection, and commits by any
+ * other connection to the same file. An answer kept with the same pair is
+ * still true. version stays -1 if it cannot be read. */
+static void database_version(radio_catalog_store_t *store, int64_t *version, int *changes)
+{
+    sqlite3_stmt *statement = nullptr;
+    *version = -1;
+    if (prepare(store, "PRAGMA data_version", &statement) && sqlite3_step(statement) == SQLITE_ROW)
+        *version = sqlite3_column_int64(statement, 0);
+    sqlite3_finalize(statement);
+    *changes = sqlite3_total_changes(database(store));
+}
+
 static bool bind_text(sqlite3_stmt *statement, int index, const char *value)
 {
     return sqlite3_bind_text(statement, index, value, -1, SQLITE_TRANSIENT) == SQLITE_OK;
@@ -335,6 +348,9 @@ void radio_catalog_store_close(radio_catalog_store_t *store)
         sqlite3_close_v2(database(store));
     store->database = nullptr;
     store->upsert_station = nullptr;
+    // Kept answers belong to this connection: a reopened one counts anew.
+    store->count_valid = false;
+    memset(store->letters, 0, sizeof(store->letters));
 }
 
 int radio_catalog_store_error(const radio_catalog_store_t *store)
@@ -490,15 +506,10 @@ size_t radio_catalog_store_query_count(radio_catalog_store_t *store,
     if (query == nullptr)
         query = &empty_query;
 
-    // The database as of now: changes made here, and commits by any other
-    // connection to the same file.
     sqlite3_stmt *statement = nullptr;
     int64_t version = -1;
-    if (prepare(store, "PRAGMA data_version", &statement) && sqlite3_step(statement) == SQLITE_ROW)
-        version = sqlite3_column_int64(statement, 0);
-    sqlite3_finalize(statement);
-    statement = nullptr;
-    const int changes = sqlite3_total_changes(database(store));
+    int changes = 0;
+    database_version(store, &version, &changes);
     if (store->count_valid && version >= 0 && store->count_version == version &&
         store->count_changes == changes && store->count_favorites == favorites_only &&
         same_query(&store->count_query, query))
@@ -746,6 +757,33 @@ bool radio_catalog_store_letter_starts(radio_catalog_store_t *store,
         starts[i] = UINT_MAX;
     if (store == nullptr || store->database == nullptr || buckets < 28U)
         return false;
+    static const radio_catalog_query_t empty_query = {};
+    if (query == nullptr)
+        query = &empty_query;
+
+    // Kept from an earlier ask, if nothing changed since.
+    int64_t version = -1;
+    int changes = 0;
+    database_version(store, &version, &changes);
+    const size_t kept_count = sizeof(store->letters) / sizeof(store->letters[0]);
+    radio_catalog_store_t::letter_entry *slot = &store->letters[0];
+    for (size_t i = 0; i < kept_count; ++i)
+    {
+        radio_catalog_store_t::letter_entry &entry = store->letters[i];
+        if (entry.valid && version >= 0 && entry.version == version && entry.changes == changes &&
+            entry.order == order && entry.favorites == favorites_only &&
+            same_query(&entry.query, query))
+        {
+            entry.stamp = ++store->letter_stamp;
+            memcpy(starts, entry.starts, sizeof(entry.starts));
+            store->error = SQLITE_OK;
+            return true;
+        }
+        // The slot to fill: an empty one, else the one asked for longest ago.
+        if (slot->valid && (!entry.valid || entry.stamp < slot->stamp))
+            slot = &entry;
+    }
+
     const char *ordering = "s.click_count DESC,s.uuid";
     if (order == RADIO_CATALOG_ORDER_TRENDING)
         ordering = "s.click_trend DESC,s.click_count DESC,s.uuid";
@@ -782,5 +820,16 @@ bool radio_catalog_store_letter_starts(radio_catalog_store_t *store,
     }
     store->error = result == SQLITE_DONE ? SQLITE_OK : result;
     sqlite3_finalize(statement);
+    if (result == SQLITE_DONE && version >= 0)
+    {
+        slot->valid = true;
+        slot->favorites = favorites_only;
+        slot->order = order;
+        slot->query = *query;
+        slot->changes = changes;
+        slot->version = version;
+        slot->stamp = ++store->letter_stamp;
+        memcpy(slot->starts, starts, sizeof(slot->starts));
+    }
     return result == SQLITE_DONE;
 }

@@ -57,6 +57,14 @@ void mark(const char *what)
                   static_cast<long long>((hui::sys::monotonic_us() - g_started) / 1000));
 }
 
+// "412 glyphs drawn in 96 ms": what a face has taken from the console's fonts.
+std::string font_work(const hui::gfx::Font &font)
+{
+    std::string read = font.system_fonts_read();
+    const std::size_t cut = read.rfind("; ");
+    return cut == std::string::npos ? read : read.substr(cut + 2);
+}
+
 // The bound framebuffer, bottom row first, as a 24-bit BMP.
 bool save_picture(const std::string &path, int width, int height)
 {
@@ -281,17 +289,21 @@ int main()
         if (ime_ready)
             radio_ime_poll();
         feedback.clear();
+        const std::int64_t update_start = sys::monotonic_us();
         app.update(input, dt, feedback);
+        const std::int64_t update_end = sys::monotonic_us();
         // Interface sounds are not wired in this build: the cues are dropped.
         if (feedback.rumble_strength > 0.0f)
             pad.rumble(feedback.rumble_strength, feedback.rumble_seconds);
         pad.tick(dt);
 
         app.draw(frame);
+        const std::int64_t draw_end = sys::monotonic_us();
         // Glyphs the frame's text needed from the console's fonts.
         renderer.batch().sync_font_texture(fonts.regular.texture, regular);
         renderer.batch().sync_font_texture(fonts.semibold.texture, semibold);
         renderer.batch().sync_font_texture(fonts.display.texture, display_font);
+        const std::int64_t upload_end = sys::monotonic_us();
         renderer.begin();
         renderer.backdrop(frame.backdrop);
         renderer.draw(frame.scene);
@@ -301,6 +313,7 @@ int main()
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
         renderer.present(0, display.width(), display.height());
+        const std::int64_t render_end = sys::monotonic_us();
         if (!script.capture().empty())
         {
             // The same frame once more, into a small off-screen target:
@@ -340,6 +353,23 @@ int main()
         else
         {
             stats.add(static_cast<double>(presented - previous) / 1000.0);
+            // A frame the eye notices: where its time went, and what the
+            // console's fonts had drawn by then (letters are drawn when a
+            // name first shows them).
+            if (presented - previous >= 50000 && script.capture().empty())
+            {
+                const auto ms = [](std::int64_t from, std::int64_t to)
+                { return static_cast<unsigned>((to - from) / 1000); };
+                sys::log("[RADIO] slow frame %llu: %u ms = update %u, draw %u, glyph upload %u, "
+                         "render %u, swap %u, other %u",
+                         static_cast<unsigned long long>(frames), ms(previous, presented),
+                         ms(update_start, update_end), ms(update_end, draw_end),
+                         ms(draw_end, upload_end), ms(upload_end, render_end),
+                         ms(render_end, presented), ms(previous, update_start));
+                sys::log("[RADIO]   fonts: regular %s | semibold %s | display %s",
+                         font_work(regular).c_str(), font_work(semibold).c_str(),
+                         font_work(display_font).c_str());
+            }
         }
         previous = presented;
 

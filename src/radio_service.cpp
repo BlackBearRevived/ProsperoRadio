@@ -282,6 +282,7 @@ static radio_service_status_t g_status;
 static SDL_mutex *g_state_mutex;
 static SDL_mutex *g_request_mutex;
 static SDL_atomic_t g_refresh_running;
+static SDL_atomic_t g_letters_running;
 static SDL_atomic_t g_playback_running;
 static SDL_atomic_t g_stop_playback;
 static SDL_atomic_t g_shutting_down;
@@ -989,6 +990,16 @@ static unsigned json_object_count(const char *json, size_t length)
     return count;
 }
 
+// The whole of a JSON array: it closes. A body cut short (a dropped
+// connection the transfer did not notice) must not pass for a short page.
+static bool json_array_complete(const char *json, size_t length)
+{
+    while (length != 0U && (json[length - 1] == ' ' || json[length - 1] == '\n' ||
+                            json[length - 1] == '\r' || json[length - 1] == '\t'))
+        --length;
+    return length != 0U && json[length - 1] == ']';
+}
+
 static bool valid_mirror_name(const char *name)
 {
     static const char suffix[] = ".api.radio-browser.info";
@@ -1075,6 +1086,11 @@ static int api_read(catalog_http_client_t *client, const char *path, char *outpu
             }
             if (request >= 0)
                 radio_http_delete_request(request);
+            // A read the app's closing cut short is not an answer: the part
+            // that came would pass for a short last page and replace the
+            // catalogue with it.
+            if (error == 0 && SDL_AtomicGet(&g_shutting_down))
+                error = -4;
             if (error == 0 && used != 0U && used < capacity)
             {
                 g_mirror_index = mirror;
@@ -1226,6 +1242,11 @@ static int sync_station_query(radio_catalog_store_t *store, const radio_catalog_
         error = api_read(client, path, json, JSON_CAPACITY, &length);
         if (error != 0)
             break;
+        if (!json_array_complete(json, length))
+        {
+            error = -1251;
+            break;
+        }
         const unsigned objects = json_object_count(json, length);
         if (objects == 0U)
             break;
@@ -1266,6 +1287,9 @@ static int sync_station_query(radio_catalog_store_t *store, const radio_catalog_
 
     if (error == 0 && full_sync && total_count == 0U)
         error = -2;
+    // Closing while the stations came in: what came is not the catalogue.
+    if (error == 0 && SDL_AtomicGet(&g_shutting_down))
+        error = -4;
     if (error == 0 && full_sync)
     {
         size_t removed = 0U;
@@ -1424,6 +1448,45 @@ static bool migrate_legacy_catalog(void)
     }
     free(file);
     return valid;
+}
+
+/* Where each letter starts in Popular and Top rated, worked out away from the
+ * interface: each reads every station (about 200 ms on a console), and the
+ * store keeps the answer until the catalogue changes, so the tabs' letter
+ * rails show at once. One order at a time, so a page asked for meanwhile
+ * waits for one at most. */
+static void warm_letter_starts(void)
+{
+    static const radio_catalog_order_t orders[] = {RADIO_CATALOG_ORDER_POPULAR,
+                                                   RADIO_CATALOG_ORDER_VOTED};
+    for (const radio_catalog_order_t order : orders)
+    {
+        if (SDL_AtomicGet(&g_shutting_down))
+            return;
+        unsigned starts[28];
+        SDL_LockMutex(g_store_mutex);
+        radio_catalog_store_letter_starts(&g_catalog_store, nullptr, order, false, starts, 28U);
+        SDL_UnlockMutex(g_store_mutex);
+    }
+}
+
+static void *letters_thread(void *)
+{
+    warm_letter_starts();
+    SDL_AtomicSet(&g_letters_running, 0);
+    return nullptr;
+}
+
+static void start_letters_thread(void)
+{
+    SDL_AtomicSet(&g_letters_running, 1);
+    void *thread = nullptr;
+    if (scePthreadCreate(&thread, nullptr, letters_thread, nullptr, "radio-letters") != 0)
+    {
+        SDL_AtomicSet(&g_letters_running, 0);
+        return;
+    }
+    scePthreadDetach(thread);
 }
 
 static bool load_catalog_summary(radio_catalog_state_t state)
@@ -1588,6 +1651,8 @@ static void *refresh_thread(void *task_data)
                     error = -3000 - store_error;
             }
             phase = "promote staging database";
+            if (error == 0 && SDL_AtomicGet(&g_shutting_down))
+                error = -4; // never replace the catalogue while closing
             if (error == 0 && task.full_sync && !promote_staging_store(&staging))
                 error = -1306;
             else if (error != 0 && task.full_sync)
@@ -1602,6 +1667,7 @@ static void *refresh_thread(void *task_data)
             load_catalog_summary(RADIO_CATALOG_READY);
             if (task.full_sync)
                 load_facet_snapshots();
+            warm_letter_starts(); // this thread is away from the interface already
             SDL_LockMutex(g_state_mutex);
             g_status.error_code = 0;
             SDL_UnlockMutex(g_state_mutex);
@@ -3188,6 +3254,8 @@ bool radio_service_init(void)
     migrate_legacy_catalog();
     load_favorites();
     const bool cached = load_catalog_summary(RADIO_CATALOG_CACHED);
+    if (cached)
+        start_letters_thread();
     load_facet_snapshots();
     if (!cached)
         g_status.catalog_state = RADIO_CATALOG_LOADING;
@@ -3219,7 +3287,7 @@ void radio_service_shutdown(void)
     SDL_AtomicSet(&g_shutting_down, 1);
     radio_service_stop();
     while (SDL_AtomicGet(&g_refresh_running) || SDL_AtomicGet(&g_playback_running) ||
-           SDL_AtomicGet(&g_clip_running))
+           SDL_AtomicGet(&g_clip_running) || SDL_AtomicGet(&g_letters_running))
     {
         SDL_Delay(10);
     }
@@ -3605,11 +3673,6 @@ bool radio_service_initials(bool favorites_only, unsigned *counts, unsigned buck
     SDL_UnlockMutex(g_store_mutex);
     return ok;
 }
-
-bool radio_catalog_store_letter_starts(radio_catalog_store_t *store,
-                                       const radio_catalog_query_t *query,
-                                       radio_catalog_order_t order, bool favorites_only,
-                                       unsigned *starts, unsigned buckets);
 
 bool radio_service_letter_starts(const radio_catalog_query_t *query, radio_catalog_order_t order,
                                  bool favorites_only, unsigned *starts, unsigned buckets)

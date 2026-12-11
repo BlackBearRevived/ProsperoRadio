@@ -22,6 +22,19 @@ struct radio_catalog_store_t {
     int count_changes;     // sqlite3_total_changes() when it was counted
     int64_t count_version; // PRAGMA data_version when it was counted
     size_t count_value;
+    // Where each letter starts in the lists asked for lately, kept the same
+    // way: working one out reads every station (about 200 ms on a console).
+    struct letter_entry {
+        bool valid;
+        bool favorites;
+        radio_catalog_order_t order;
+        radio_catalog_query_t query;
+        int changes;
+        int64_t version;
+        unsigned stamp; // when it was last asked for
+        unsigned starts[28];
+    } letters[16];
+    unsigned letter_stamp;
 };
 
 bool radio_catalog_store_global_init(void * page_cache, size_t bytes);
@@ -53,6 +66,12 @@ size_t radio_catalog_store_query_stations(
     radio_catalog_store_t * store, const radio_catalog_query_t * query,
     radio_catalog_order_t order, bool favorites_only, size_t offset,
     radio_station_t * stations, size_t capacity);
+// Where each initial (0: not a letter, 1-26: a-z, 27: other) first shows in
+// the list, UINT_MAX if nowhere. buckets is at least 28.
+bool radio_catalog_store_letter_starts(radio_catalog_store_t * store,
+                                       const radio_catalog_query_t * query,
+                                       radio_catalog_order_t order, bool favorites_only,
+                                       unsigned * starts, unsigned buckets);
 
 bool radio_catalog_store_set_favorite(radio_catalog_store_t * store,
                                       const char * uuid, bool favorite);
