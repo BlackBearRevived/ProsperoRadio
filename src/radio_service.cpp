@@ -65,7 +65,7 @@
 #define FAVORITES_MIGRATED_META "favorites_migrated"
 #define CATALOG_REFRESH_SECONDS (12 * 60 * 60)
 #define CATALOG_THREAD_STACK_SIZE (4U * 1024U * 1024U)
-#define CATALOG_PAGE_CACHE_SIZE (64U * 1024U * 1024U)
+#define CATALOG_PAGE_CACHE_SIZE (192U * 1024U * 1024U)
 #define USER_AGENT "ProsperoRadio/0.2.0 (+https://www.radio-browser.info/)"
 #define JSON_CAPACITY (16U * 1024U * 1024U)
 #define STREAM_BUFFER_SIZE (64U * 1024U)
@@ -264,6 +264,7 @@ static radio_station_t g_stations[CATALOG_VIEW_CAPACITY];
 static radio_station_t g_playing_station;
 static bool g_have_playing_station;
 static void *g_catalog_page_cache;
+static size_t g_catalog_page_cache_mapped;
 static char (*g_favorites)[40];
 static unsigned g_station_count;
 static unsigned g_favorite_count;
@@ -3166,12 +3167,16 @@ bool radio_service_init(void)
     SDL_AtomicSet(&g_refresh_running, 0);
     g_playback_request = -1;
     add_mirror("all.api.radio-browser.info");
-    g_catalog_page_cache = SDL_malloc(CATALOG_PAGE_CACHE_SIZE);
+    // Pages of its own, outside the heap: the catalogue stays in memory once
+    // read, and a sync's in-memory copy fits beside it.
+    g_catalog_page_cache = map_pages(CATALOG_PAGE_CACHE_SIZE, &g_catalog_page_cache_mapped);
     if (g_catalog_page_cache == nullptr ||
         !radio_catalog_store_global_init(g_catalog_page_cache, CATALOG_PAGE_CACHE_SIZE))
     {
-        SDL_free(g_catalog_page_cache);
+        if (g_catalog_page_cache != nullptr)
+            munmap(g_catalog_page_cache, g_catalog_page_cache_mapped);
         g_catalog_page_cache = nullptr;
+        g_catalog_page_cache_mapped = 0;
     }
     if (!open_catalog_store_with_recovery())
     {
@@ -3223,8 +3228,10 @@ void radio_service_shutdown(void)
     radio_catalog_store_close(&g_catalog_store);
     SDL_UnlockMutex(g_store_mutex);
     radio_catalog_store_global_shutdown();
-    SDL_free(g_catalog_page_cache);
+    if (g_catalog_page_cache != nullptr)
+        munmap(g_catalog_page_cache, g_catalog_page_cache_mapped);
     g_catalog_page_cache = nullptr;
+    g_catalog_page_cache_mapped = 0;
     free(g_favorites);
     g_favorites = nullptr;
     memset(g_stations, 0, sizeof(g_stations));

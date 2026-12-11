@@ -42,17 +42,21 @@ class Catalog
   public:
     static constexpr unsigned kPageSize = 16; // the service's own window
     static constexpr unsigned kPages = 8;
+    // Lists shown before whose pages are kept: going back to a tab, or to a
+    // country on the map, shows them again without asking the database.
+    static constexpr unsigned kShelves = 24;
 
     Catalog();
 
-    // A different list: forgets every page.
+    // A different list: the pages of this one are kept aside, and the new
+    // one's come back if it was shown before.
     void set_spec(const ListSpec &spec);
     const ListSpec &spec() const
     {
         return spec_;
     }
-    // The same list changed underneath (a sync, a favourite): pages are asked
-    // for again as they are needed.
+    // The catalogue changed underneath (a sync, a favourite in Favorites):
+    // every page, kept ones included, is asked for again as it is needed.
     void invalidate();
 
     // False until the first page answered.
@@ -94,11 +98,20 @@ class Catalog
         bool favorite[kPageSize];
     };
 
+    // A list put aside, its pages as they were.
+    struct Shelf
+    {
+        ListSpec spec;
+        std::vector<Page> pages;
+        unsigned total = 0;
+    };
+
     const Page *find(unsigned number) const;
     Page *load(unsigned number);
 
     ListSpec spec_;
     std::vector<Page> pages_;
+    std::vector<Shelf> shelves_; // oldest first
     unsigned total_ = 0;
     bool known_ = false;
     mutable unsigned stamp_ = 0;

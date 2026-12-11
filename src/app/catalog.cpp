@@ -63,13 +63,38 @@ Catalog::Catalog()
 
 void Catalog::set_spec(const ListSpec &spec)
 {
+    if (same_spec(spec, spec_))
+        return;
+    const auto shelved = [](const ListSpec &wanted)
+    { return [&wanted](const Shelf &shelf) { return same_spec(shelf.spec, wanted); }; };
+    // This list's pages go on the shelf, the newest there.
+    if (known_ && !pages_.empty())
+    {
+        std::erase_if(shelves_, shelved(spec_));
+        if (shelves_.size() >= kShelves)
+            shelves_.erase(shelves_.begin());
+        shelves_.push_back({spec_, std::move(pages_), total_});
+    }
     spec_ = spec;
-    invalidate();
+    pages_.clear();
+    pages_.reserve(kPages);
+    total_ = 0;
+    known_ = false;
+    // The new list's, if it was shown before.
+    const auto kept = std::find_if(shelves_.begin(), shelves_.end(), shelved(spec_));
+    if (kept != shelves_.end())
+    {
+        pages_ = std::move(kept->pages);
+        total_ = kept->total;
+        known_ = true;
+        shelves_.erase(kept);
+    }
 }
 
 void Catalog::invalidate()
 {
     pages_.clear();
+    shelves_.clear();
     total_ = 0;
     known_ = false;
 }
@@ -175,11 +200,19 @@ int Catalog::select(unsigned index)
 
 void Catalog::refresh_favorites()
 {
-    for (Page &page : pages_)
+    const auto mark = [](std::vector<Page> &pages)
     {
-        for (unsigned i = 0; i < page.count; ++i)
-            page.favorite[i] = radio_service_is_favorite(page.stations[i].uuid);
-    }
+        for (Page &page : pages)
+        {
+            for (unsigned i = 0; i < page.count; ++i)
+                page.favorite[i] = radio_service_is_favorite(page.stations[i].uuid);
+        }
+    };
+    mark(pages_);
+    // A kept list of favourites has lost or gained a member: it is read again.
+    std::erase_if(shelves_, [](const Shelf &shelf) { return shelf.spec.view == View::favorites; });
+    for (Shelf &shelf : shelves_)
+        mark(shelf.pages);
 }
 
 } // namespace radio

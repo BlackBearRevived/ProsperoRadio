@@ -436,6 +436,12 @@ WorldScreen::Result WorldScreen::handle(const InputFrame &input, ui::Feedback &f
 void WorldScreen::update(float dt)
 {
     const bool reduced = session_.settings.reduced_motion;
+    // A new catalogue: every country's list, kept ones too, is read again.
+    if (seen_revision_ != session_.revision)
+    {
+        seen_revision_ = session_.revision;
+        stations_.invalidate();
+    }
     // The list follows the focus once it rests: a sweep across Europe reads
     // one list, not twenty.
     if (want_list_)
@@ -448,10 +454,8 @@ void WorldScreen::update(float dt)
             spec.view = View::discover;
             std::snprintf(spec.query.country_code, sizeof(spec.query.country_code), "%s",
                           std::string(atlas::code(country_)).c_str());
-            if (!same_spec(spec, stations_.spec()))
-                stations_.set_spec(spec);
-            else
-                stations_.invalidate();
+            // A country shown before comes back from memory.
+            stations_.set_spec(spec);
         }
     }
     if (!want_list_)

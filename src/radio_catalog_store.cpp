@@ -12,7 +12,11 @@
 
 #define STORE_SCHEMA_VERSION 1
 #define STORE_PAGE_SIZE 4096U
-#define STORE_CACHE_KIB 32768
+/* The main connection may keep this much of the catalogue in memory: three
+ * times the whole database today, so a list read once stays read. */
+#define STORE_CACHE_KIB 98304
+#define STRINGIFY_VALUE(x) #x
+#define STRINGIFY(x) STRINGIFY_VALUE(x)
 
 static bool g_external_page_cache;
 
@@ -167,13 +171,19 @@ static bool bind_query(radio_catalog_store_t *store, sqlite3_stmt *statement,
     static const radio_catalog_query_t empty_query = {};
     if (query == nullptr)
         query = &empty_query;
+    // A statement built by station_filter() holds only the parameters of the
+    // filters that are set: the others are left alone.
+    const auto has = [statement](const char *name)
+    { return sqlite3_bind_parameter_index(statement, name) > 0; };
     const int results[] = {
-        sqlite3_bind_int(statement, 1, favorites_only ? 1 : 0),
-        sqlite3_bind_text(statement, 2, query->country_code, -1, SQLITE_TRANSIENT),
-        sqlite3_bind_text(statement, 3, query->tag, -1, SQLITE_TRANSIENT),
-        sqlite3_bind_text(statement, 4, query->language, -1, SQLITE_TRANSIENT),
-        sqlite3_bind_int64(statement, 5, query->bitrate_min),
-        sqlite3_bind_text(statement, 6, query->name, -1, SQLITE_TRANSIENT),
+        has("?1") ? sqlite3_bind_int(statement, 1, favorites_only ? 1 : 0) : SQLITE_OK,
+        has("?2") ? sqlite3_bind_text(statement, 2, query->country_code, -1, SQLITE_TRANSIENT)
+                  : SQLITE_OK,
+        has("?3") ? sqlite3_bind_text(statement, 3, query->tag, -1, SQLITE_TRANSIENT) : SQLITE_OK,
+        has("?4") ? sqlite3_bind_text(statement, 4, query->language, -1, SQLITE_TRANSIENT)
+                  : SQLITE_OK,
+        has("?5") ? sqlite3_bind_int64(statement, 5, query->bitrate_min) : SQLITE_OK,
+        has("?6") ? sqlite3_bind_text(statement, 6, query->name, -1, SQLITE_TRANSIENT) : SQLITE_OK,
     };
     for (size_t i = 0U; i < sizeof(results) / sizeof(results[0]); ++i)
     {
@@ -185,19 +195,40 @@ static bool bind_query(radio_catalog_store_t *store, sqlite3_stmt *statement,
     return true;
 }
 
+/* " FROM ... WHERE ..." for a list, naming only the filters that are set, so
+ * SQLite can use an index for them: the catch-all form, (?2='' OR ...), keeps
+ * every index out and reads station after station. Favorites start from their
+ * own small table (CROSS JOIN fixes that order); a country uses its index,
+ * which also holds the stations by popularity. False if it does not fit. */
+static bool station_filter(char *out, size_t size, const radio_catalog_query_t *query,
+                           bool favorites_only)
+{
+    static const radio_catalog_query_t empty_query = {};
+    if (query == nullptr)
+        query = &empty_query;
+    int length =
+        snprintf(out, size, "%s WHERE 1",
+                 favorites_only ? " FROM favorites f CROSS JOIN stations s ON s.uuid=f.uuid"
+                                : " FROM stations s");
+    const auto add = [&](bool set, const char *clause)
+    {
+        if (!set || length < 0 || (size_t)length >= size)
+            return;
+        length += snprintf(out + length, size - (size_t)length, " AND %s", clause);
+    };
+    add(query->country_code[0] != '\0', "s.country_code=?2 COLLATE NOCASE");
+    add(query->tag[0] != '\0', "contains_nocase(s.tags,?3)");
+    add(query->language[0] != '\0', "contains_nocase(s.language,?4)");
+    add(query->bitrate_min != 0U, "s.bitrate>=?5");
+    add(query->name[0] != '\0', "(contains_nocase(s.name,?6) OR contains_nocase(s.tags,?6) OR "
+                                "contains_nocase(s.country,?6) OR contains_nocase(s.state,?6) OR "
+                                "contains_nocase(s.language,?6))");
+    return length >= 0 && (size_t)length < size;
+}
+
 #define STATION_COLUMNS                                                                            \
     "s.uuid,s.name,s.url,s.country,s.country_code,s.state,s.language,"                             \
     "s.tags,s.codec,s.bitrate,s.votes,s.click_count,s.click_trend,s.hls"
-#define STATION_FILTER                                                                             \
-    " FROM stations s WHERE "                                                                      \
-    "(?1=0 OR EXISTS(SELECT 1 FROM favorites f WHERE f.uuid=s.uuid)) AND "                         \
-    "(?2='' OR s.country_code=?2 COLLATE NOCASE) AND "                                             \
-    "(?3='' OR contains_nocase(s.tags,?3)) AND "                                                   \
-    "(?4='' OR contains_nocase(s.language,?4)) AND "                                               \
-    "(?5=0 OR s.bitrate>=?5) AND "                                                                 \
-    "(?6='' OR contains_nocase(s.name,?6) OR "                                                     \
-    "contains_nocase(s.tags,?6) OR contains_nocase(s.country,?6) OR "                              \
-    "contains_nocase(s.state,?6) OR contains_nocase(s.language,?6))"
 
 bool radio_catalog_store_open(radio_catalog_store_t *store, const char *path)
 {
@@ -224,8 +255,8 @@ bool radio_catalog_store_open(radio_catalog_store_t *store, const char *path)
         return false;
     }
     sqlite3_busy_timeout(db, 2000);
-    if (!execute(store,
-                 g_external_page_cache ? "PRAGMA cache_size=-32768" : "PRAGMA cache_size=-256"))
+    if (!execute(store, g_external_page_cache ? "PRAGMA cache_size=-" STRINGIFY(STORE_CACHE_KIB)
+                                              : "PRAGMA cache_size=-256"))
     {
         radio_catalog_store_close(store);
         return false;
@@ -256,6 +287,9 @@ bool radio_catalog_store_open(radio_catalog_store_t *store, const char *path)
                  "CREATE INDEX IF NOT EXISTS stations_votes_order "
                  "ON stations(votes DESC,click_count DESC);"
                  "CREATE INDEX IF NOT EXISTS stations_country ON stations(country_code);"
+                 /* A country's stations, most played first: the World map's lists. */
+                 "CREATE INDEX IF NOT EXISTS stations_country_clicks "
+                 "ON stations(country_code COLLATE NOCASE,click_count DESC);"
                  "CREATE INDEX IF NOT EXISTS stations_name ON stations(ltrim(name) COLLATE NOCASE);"
                  "CREATE TABLE IF NOT EXISTS favorites("
                  "uuid TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;"
@@ -473,19 +507,17 @@ size_t radio_catalog_store_query_count(radio_catalog_store_t *store,
         return store->count_value;
     }
 
-    // Without filters the count needs no row: the narrowest index answers
-    // it. The filtered form reads every station, and on the console that is
-    // most of a second.
-    const bool filtered = query->name[0] != '\0' || query->country_code[0] != '\0' ||
-                          query->tag[0] != '\0' || query->language[0] != '\0' ||
-                          query->bitrate_min != 0U;
-    const char *sql = "SELECT count(*)" STATION_FILTER;
-    if (!filtered)
-        sql = favorites_only ? "SELECT count(*) FROM favorites f JOIN stations s ON s.uuid=f.uuid"
-                             : "SELECT count(*) FROM stations";
+    // Only the filters that are set: without any, the narrowest index answers.
+    char sql[900] = "SELECT count(*)";
+    const size_t head = strlen(sql);
+    if (!station_filter(sql + head, sizeof(sql) - head, query, favorites_only))
+    {
+        store->error = SQLITE_TOOBIG;
+        return 0U;
+    }
     if (!prepare(store, sql, &statement))
         return 0U;
-    if (filtered && !bind_query(store, statement, query, favorites_only))
+    if (!bind_query(store, statement, query, favorites_only))
     {
         sqlite3_finalize(statement);
         return 0U;
@@ -526,10 +558,14 @@ size_t radio_catalog_store_query_stations(radio_catalog_store_t *store,
         ordering = "s.votes DESC,s.click_count DESC,s.uuid";
     else if (order == RADIO_CATALOG_ORDER_NAME)
         ordering = "ltrim(s.name) COLLATE NOCASE,s.uuid";
-    static const char prefix[] = "SELECT " STATION_COLUMNS STATION_FILTER " ORDER BY ";
-    static const char suffix[] = " LIMIT ?7 OFFSET ?8";
+    char filter[900];
     char sql[1400];
-    const int sql_length = snprintf(sql, sizeof(sql), "%s%s%s", prefix, ordering, suffix);
+    const int sql_length =
+        station_filter(filter, sizeof(filter), query, favorites_only)
+            ? snprintf(sql, sizeof(sql),
+                       "SELECT " STATION_COLUMNS "%s ORDER BY %s LIMIT ?7 OFFSET ?8", filter,
+                       ordering)
+            : -1;
     if (sql_length < 0 || (size_t)sql_length >= sizeof(sql))
     {
         store->error = SQLITE_TOOBIG;
@@ -717,12 +753,14 @@ bool radio_catalog_store_letter_starts(radio_catalog_store_t *store,
         ordering = "s.votes DESC,s.click_count DESC,s.uuid";
     else if (order == RADIO_CATALOG_ORDER_NAME)
         ordering = "ltrim(s.name) COLLATE NOCASE,s.uuid";
+    char filter[900];
     char sql[1600];
-    const int length =
-        snprintf(sql, sizeof(sql),
-                 "SELECT c,MIN(p) FROM (SELECT substr(ltrim(s.name),1,1) AS c,"
-                 "ROW_NUMBER() OVER (ORDER BY %s)-1 AS p" STATION_FILTER ") GROUP BY c",
-                 ordering);
+    const int length = station_filter(filter, sizeof(filter), query, favorites_only)
+                           ? snprintf(sql, sizeof(sql),
+                                      "SELECT c,MIN(p) FROM (SELECT substr(ltrim(s.name),1,1) AS c,"
+                                      "ROW_NUMBER() OVER (ORDER BY %s)-1 AS p%s) GROUP BY c",
+                                      ordering, filter)
+                           : -1;
     if (length < 0 || (size_t)length >= sizeof(sql))
         return false;
     sqlite3_stmt *statement = nullptr;
