@@ -442,7 +442,7 @@ void ControlRoom::draw_about(ui::Canvas &canvas, const Rect &box) const
     const ui::Fonts &fonts = canvas.fonts;
     const ui::Theme &theme = session_.theme;
     float y = box.y + 30.0f;
-    draw_logo(list, box.x + 34.0f, y + 6.0f, 52.0f, tone::teal);
+    draw_app_icon(list, session_.app_icon, box.x + 30.0f, y + 6.0f, 60.0f);
     ui::text(list, fonts.display, "ProsperoRadio", box.x + 84.0f, y + 20.0f, 40.0f, theme.text);
     ui::text(list, fonts.mono, "Version " + version_, box.x + 84.0f, y + 58.0f, 22.0f,
              theme.text_muted);

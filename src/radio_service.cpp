@@ -3271,12 +3271,20 @@ bool radio_service_query_page(const radio_catalog_query_t *query, radio_catalog_
         return false;
     radio_station_t stations[CATALOG_VIEW_CAPACITY];
     memset(stations, 0, sizeof(stations));
+    const uint32_t started = SDL_GetTicks();
     SDL_LockMutex(g_store_mutex);
     const size_t total = radio_catalog_store_query_count(&g_catalog_store, query, favorites_only);
+    const uint32_t counted = SDL_GetTicks();
     const size_t loaded = radio_catalog_store_query_stations(
         &g_catalog_store, query, order, favorites_only, offset, stations, limit);
     const int store_error = radio_catalog_store_error(&g_catalog_store);
     SDL_UnlockMutex(g_store_mutex);
+    // The interface waits for this: a slow page shows as a stalled frame.
+    const uint32_t finished = SDL_GetTicks();
+    if (finished - started >= 50U)
+        fprintf(stderr,
+                "[ProsperoRadio][catalog] slow page order=%d offset=%u: count %u ms, rows %u ms\n",
+                (int)order, offset, (unsigned)(counted - started), (unsigned)(finished - counted));
     if (store_error != 0 || total > UINT_MAX || loaded > UINT_MAX)
         return false;
 

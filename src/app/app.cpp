@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
 #include <utility>
 
 namespace radio
@@ -32,6 +33,10 @@ enum MenuTag : int
     kMenuAbout,
     kMenuClose,
 };
+
+// The tabs, left to right, and what each shows.
+constexpr View kTabViews[] = {View::popular, View::world, View::voted, View::favorites,
+                              View::discover};
 
 constexpr const char *kCredits =
     "ProsperoRadio's station catalogue, metadata, search and discovery are powered by the "
@@ -58,9 +63,8 @@ App::App(const ui::Fonts &fonts, std::uint32_t glass_texture, std::string versio
     tabs_.style.track = false;
     tabs_.style.focus_ring = false;
     tabs_.style.on_page = true;
-    tabs_.set_tabs(
-        {{"Popular"}, {"Trending"}, {"Top rated"}, {"Favorites"}, {"Discover"}, {"World"}});
-    tabs_.set_bounds({476.0f, kHeaderY - 28.0f, 890.0f, 56.0f});
+    tabs_.set_tabs({{"Popular"}, {"World"}, {"Top rated"}, {"Favorites"}, {"Discover"}});
+    tabs_.set_bounds({506.0f, kHeaderY - 28.0f, 860.0f, 56.0f});
     tabs_.set_focused(false);
     radio_update_check_start(version_.c_str());
     tabs_.set_active(0, true);
@@ -118,6 +122,21 @@ void App::set_time(int hour, int minute)
     session_.clock_fixed = hour >= 0;
 }
 
+View App::view() const
+{
+    const int tab = tabs_.active();
+    return tab >= 0 && tab < static_cast<int>(std::size(kTabViews)) ? kTabViews[tab]
+                                                                    : View::popular;
+}
+
+int App::tab_of(View view)
+{
+    for (std::size_t i = 0; i < std::size(kTabViews); ++i)
+        if (kTabViews[i] == view)
+            return static_cast<int>(i);
+    return 0;
+}
+
 void App::show_tab(int index, bool glide)
 {
     if (index == tabs_.active())
@@ -141,7 +160,7 @@ void App::tab_changed()
         return;
     }
     ListSpec spec;
-    spec.view = static_cast<View>(tabs_.active());
+    spec.view = view();
     session_.browse.set_spec(spec);
     if (lettered())
         letters_.reset();
@@ -284,7 +303,7 @@ void App::handle_browse(const InputFrame &input, ui::Feedback &feedback)
         if (input.is_pressed(Action::north) && !discovering())
         {
             feedback.play(audio::Cue::tab);
-            show_tab(static_cast<int>(View::discover), true);
+            show_tab(tab_of(View::discover), true);
             return;
         }
         // Back always leads to the first tab, then has nowhere further to go.
@@ -593,14 +612,18 @@ void App::draw_header(ui::Canvas &canvas) const
 {
     gfx::DrawList &list = canvas.list;
     const ui::Fonts &fonts = canvas.fonts;
-    draw_logo(list, kMargin + 22.0f, kHeaderY, 44.0f, tone::teal);
-    ui::text(list, fonts.display, "ProsperoRadio", kMargin + 58.0f, baseline_for(kHeaderY, 30.0f),
-             30.0f, session_.theme.text);
+    // The icon, the name, and under it the version, as in ProsperoLight.
+    draw_app_icon(list, session_.app_icon, kMargin + 26.0f, kHeaderY, 52.0f);
+    const float title_x = kMargin + 68.0f;
+    ui::text(list, fonts.display, "ProsperoRadio", title_x, kHeaderY + 3.0f, 30.0f,
+             session_.theme.text);
+    ui::text(list, fonts.regular, version_, title_x, kHeaderY + 27.0f, 19.0f,
+             session_.theme.text_muted);
 
     tabs_.draw(canvas);
     const ui::GlyphStyle glyphs = ui::GlyphStyle::dark();
     const Rect first = tabs_.tab_rect(fonts, 0);
-    const Rect last = tabs_.tab_rect(fonts, static_cast<int>(View::world));
+    const Rect last = tabs_.tab_rect(fonts, static_cast<int>(std::size(kTabViews)) - 1);
     const float l1 = ui::button_width(ui::Button::l1, 34.0f);
     ui::draw_button(list, fonts, glyphs, ui::Button::l1, first.x - l1 - 20.0f, kHeaderY, 34.0f);
     ui::draw_button(list, fonts, glyphs, ui::Button::r1, last.x + last.w + 20.0f, kHeaderY, 34.0f);

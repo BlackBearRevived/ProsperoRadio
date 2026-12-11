@@ -7,6 +7,7 @@
 // markers and frame pacing are logged for hardware runs.
 
 #include "app/app.hpp"
+#include "app/app_icon.hpp"
 #include "core/frame_stats.hpp"
 #include "core/input.hpp"
 #include "core/save_file.hpp"
@@ -232,6 +233,10 @@ int main()
         read_content_version(std::string(radio_storage_app_dir()) + "/sce_sys/param.json");
     radio::App app(fonts, renderer.glass_texture(), version.empty() ? "unknown" : version);
     sys::log("[RADIO] version %s", version.empty() ? "unknown" : version.c_str());
+    // A packaged install cannot read its own sce_sys: the build copies the
+    // icon into assets/.
+    app.set_app_icon(radio::load_app_icon(renderer.batch(), std::string(radio_storage_app_dir()) +
+                                                                "/assets/app-icon.rgba"));
 
     // A request left by a PC turns this launch into a scripted test run.
     radio_dev::Script script;

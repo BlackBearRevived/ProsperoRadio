@@ -59,8 +59,9 @@ grep -E 'warning' -A4 "$build/build.log" | head -40 >&2 || true
 output=${1:-"$root/build/preview"}
 rm -rf -- "$output"
 mkdir -p "$output"
+python3 "$root/tools/app-icon.py" "$root/sce_sys/icon0.png" "$build/app-icon.rgba"
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-    "$build/radio_preview" "$kit/assets/fonts" "$output"
+    "$build/radio_preview" "$kit/assets/fonts" "$output" "$build/app-icon.rgba"
 python3 - "$output" <<'PY'
 import pathlib, sys
 from PIL import Image
