@@ -9,6 +9,7 @@
 #include "app/home_screen.hpp"
 #include "app/letter_screen.hpp"
 #include "app/now_playing_screen.hpp"
+#include "app/songs_screen.hpp"
 #include "app/search_screen.hpp"
 #include "app/session.hpp"
 #include "app/world_screen.hpp"
@@ -88,6 +89,7 @@ class App
     ui::TabBar tabs_;
     ui::Menu menu_;
     ControlRoom room_;
+    SongsScreen songs_;
     ui::Dialog about_;
     ui::Dialog closing_;
     UpdateDialog update_;

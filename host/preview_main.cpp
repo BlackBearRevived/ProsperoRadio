@@ -154,6 +154,18 @@ constexpr Step kTour[] = {
     {8, kNone, kStill, "player-3-rewound"},
     {1, hui::Action::north, kStill, nullptr},
     {40, kNone, kStill, "player-4-clip"},
+    // Now Playing names the song; R3 likes it. Then the history.
+    {150, kNone, kStill, "songs-1-now-playing"},
+    {1, hui::Action::r3, kStill, nullptr},
+    {60, kNone, kStill, "songs-2-liked"},
+    {1, hui::Action::menu, kStill, nullptr},
+    {30, hui::Action::confirm, kStill, nullptr},
+    {70, kNone, kStill, "songs-3-history"},
+    {12, kNone, hui::Direction::down, nullptr},
+    {12, kNone, hui::Direction::down, nullptr},
+    {40, kNone, kStill, "songs-4-focus"},
+    {1, hui::Action::west, kStill, nullptr},
+    {50, kNone, kStill, "songs-5-liked-only"},
 };
 
 } // namespace

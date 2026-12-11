@@ -86,3 +86,7 @@ void radio_update_finish();
 // The settings file: text the app writes and reads back, nothing more.
 bool radio_settings_load(std::string *text);
 bool radio_settings_save(const std::string &text);
+
+// The song history file, the same way (radio_history.hpp writes it).
+bool radio_history_load(std::string *text);
+bool radio_history_save(const std::string &text);

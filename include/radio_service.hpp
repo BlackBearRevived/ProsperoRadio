@@ -117,6 +117,10 @@ void radio_service_timeshift_go_live(void);
 // Writes the `seconds` heard last (before the cursor) to a WAV file in the
 // clips folder, on a thread of its own. False when nothing can be saved.
 bool radio_service_save_clip(float seconds);
+// The title the station sends for what it plays now ("Artist - Title" as a
+// rule), from its ICY metadata; empty when it sends none. `serial` changes
+// with every new title, an empty one included.
+void radio_service_get_song(char * out, size_t capacity, unsigned * serial);
 
 bool radio_service_init(void);
 void radio_service_shutdown(void);

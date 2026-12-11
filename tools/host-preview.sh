@@ -22,7 +22,8 @@ bash "$root/tools/prepare-ui-kit.sh" >/dev/null
 kit="$root/.deps/ui-kit/stage"
 
 ninja_begin "$build/build.ninja"
-sources=("$root"/host/*.cpp "$root"/src/app/*.cpp "$root/src/radio_text.cpp")
+sources=("$root"/host/*.cpp "$root"/src/app/*.cpp "$root/src/radio_text.cpp"
+    "$root/src/radio_history.cpp")
 while IFS= read -r -d '' source; do
     sources+=("$source")
 done < <(find "$kit/src" -type f \( -name '*.cpp' -o -name '*.c' \) \

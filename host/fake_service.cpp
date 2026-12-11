@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -375,6 +376,64 @@ bool radio_service_save_clip(float)
 void radio_service_stop(void)
 {
     g.playback = RADIO_PLAYBACK_STOPPED;
+}
+
+// Made-up songs, a new one every few seconds of the tour.
+constexpr const char *kSongs[] = {
+    "The Lanterns - Northern Lights",   "Mira Vale - Paper Boats",
+    "Static Harbour - Long Way Home",   "Ochre & Ash - Slow Motion Summer",
+    "Juno Park - Satellite Heart",      "The Velvet Tides - Midnight Ferry",
+    "Kofi Mensah - Accra After Dark",   "Lumen Quartet - Blue Hour",
+};
+
+void radio_service_get_song(char *out, size_t capacity, unsigned *serial)
+{
+    if (g.playback != RADIO_PLAYBACK_PLAYING)
+    {
+        std::snprintf(out, capacity, "%s", "");
+        *serial = 0;
+        return;
+    }
+    const unsigned turn = static_cast<unsigned>(g.time / 6.0f);
+    const unsigned seed = static_cast<unsigned>(g.playing.uuid[0]) + turn;
+    std::snprintf(out, capacity, "%s", kSongs[seed % std::size(kSongs)]);
+    *serial = 1 + seed;
+}
+
+// A history from the days before, so the screen has something to show.
+bool radio_history_load(std::string *text)
+{
+    const long long now = static_cast<long long>(std::time(nullptr));
+    const struct
+    {
+        long long ago;
+        int liked;
+        const char *uuid, *country, *station, *title;
+    } kPast[] = {
+        {40 * 60, 0, "fake-JP-0", "JP", "Tokyo Wave", "Hikari Sato - Neon Rain"},
+        {55 * 60, 1, "fake-BR-1", "BR", "Rio Jazz Club", "Banda Mar - Sol de Janeiro"},
+        {3 * 3600, 0, "fake-GB-0", "GB", "London Sound", "The Greys - Underground"},
+        {5 * 3600, 1, "fake-FR-2", "FR", "Paris Electronic", "Lune Noire - Boulevard"},
+        {8 * 3600, 0, "fake-DE-0", "DE", "Berlin Hits", "Kraftwerkstatt - Autobahn Nights"},
+        {30 * 3600, 0, "fake-MX-3", "MX", "Mexico City Folk", "Los Cielos - Tierra Roja"},
+        {50 * 3600, 1, "fake-SE-1", "SE", "Stockholm Talk", "Nordljus - Aurora"},
+        {4 * 86400, 0, "fake-AU-0", "AU", "Sydney Rock", "Red Desert - Outback Highway"},
+        {9 * 86400, 1, "fake-NG-2", "NG", "Lagos Afrobeat", "Ade Bello - Lagos Love"},
+    };
+    text->clear();
+    for (const auto &past : kPast)
+    {
+        char line[256];
+        std::snprintf(line, sizeof(line), "%lld\t%d\t%s\t%s\t%s\t%s\n", now - past.ago,
+                      past.liked, past.uuid, past.country, past.station, past.title);
+        *text += line;
+    }
+    return true;
+}
+
+bool radio_history_save(const std::string &)
+{
+    return true;
 }
 
 // ---- the platform ----

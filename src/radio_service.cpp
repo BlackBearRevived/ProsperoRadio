@@ -291,6 +291,9 @@ static int g_http_context = -1;
 static int g_http_template = -1;
 
 static void playback_request_set(int request);
+/* The title the station is playing, from its ICY metadata (g_state_mutex). */
+static char g_song[256];
+static unsigned g_song_serial;
 static void playback_request_clear(int request);
 
 static uint32_t checksum(const void *data, size_t size)
@@ -2994,6 +2997,25 @@ static int play_audiodec_reader(stream_read_fn read_stream, void *read_context,
     return result;
 }
 
+static void set_song(const char *title)
+{
+    SDL_LockMutex(g_state_mutex);
+    if (strcmp(g_song, title) != 0)
+    {
+        SDL_strlcpy(g_song, title, sizeof(g_song));
+        ++g_song_serial;
+    }
+    SDL_UnlockMutex(g_state_mutex);
+}
+
+static void song_metadata(void *context, const char *block, size_t size)
+{
+    (void)context;
+    char title[sizeof(g_song)];
+    if (icy_stream_title(block, size, title, sizeof(title)) != 0U)
+        set_song(title);
+}
+
 static int play_stream(const radio_station_t *station, uint64_t *output_frames)
 {
     *output_frames = 0U;
@@ -3027,6 +3049,7 @@ static int play_stream(const radio_station_t *station, uint64_t *output_frames)
     if (metadata_interval != 0U)
     {
         icy_metadata_reader_init(&metadata_reader, http_stream_read, &request, metadata_interval);
+        metadata_reader.on_metadata = song_metadata;
         direct_read = icy_metadata_read;
         direct_context = &metadata_reader;
     }
@@ -3487,6 +3510,11 @@ void radio_service_play(unsigned station_index)
     g_status.sample_rate = 0;
     g_status.channels = 0;
     g_status.error_code = 0;
+    if (g_song[0] != '\0')
+    {
+        g_song[0] = '\0';
+        ++g_song_serial;
+    }
     SDL_UnlockMutex(g_state_mutex);
     timeshift_start();
 
@@ -3745,4 +3773,15 @@ bool radio_service_save_clip(float seconds)
     }
     scePthreadDetach(thread);
     return true;
+}
+
+void radio_service_get_song(char *out, size_t capacity, unsigned *serial)
+{
+    if (out == nullptr || capacity == 0U || g_state_mutex == nullptr)
+        return;
+    SDL_LockMutex(g_state_mutex);
+    SDL_strlcpy(out, g_song, capacity);
+    if (serial != nullptr)
+        *serial = g_song_serial;
+    SDL_UnlockMutex(g_state_mutex);
 }

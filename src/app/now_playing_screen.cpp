@@ -69,6 +69,16 @@ void jump_icon(gfx::DrawList &list, const ui::Fonts &fonts, float cx, float cy, 
     ui::text(list, fonts.semibold, "15", cx, baseline_for(cy, size * 0.5f), size * 0.5f, color,
              gfx::Align::center);
 }
+// Two lobes and a point: a heart filling a square of `size`.
+void heart(gfx::DrawList &list, float cx, float cy, float size, Color color)
+{
+    const float r = size * 0.27f;
+    list.circle(cx - r * 0.95f, cy - r * 0.55f, r, color);
+    list.circle(cx + r * 0.95f, cy - r * 0.55f, r, color);
+    list.triangle({cx - size * 0.5f, cy - r * 0.45f, size, size * 0.62f}, color, 0.0f, 3.14159f);
+}
+
+const Color kRose = Color::rgb(0xff6f91);
 
 void format_time(char *out, std::size_t size, float seconds)
 {
@@ -262,6 +272,18 @@ void NowPlayingScreen::favorite(ui::Feedback &feedback)
     star_.trigger();
 }
 
+void NowPlayingScreen::like_song(ui::Feedback &feedback)
+{
+    const int entry = session_.song_entry();
+    if (entry < 0)
+    {
+        refuse(feedback, 0.0f);
+        return;
+    }
+    session_.toggle_like(static_cast<std::size_t>(entry), feedback);
+    heart_.trigger();
+}
+
 void NowPlayingScreen::activate(int control, ui::Feedback &feedback)
 {
     switch (control)
@@ -348,6 +370,8 @@ NowPlayingScreen::Result NowPlayingScreen::handle(const InputFrame &input, ui::F
             seek(static_cast<float>(hold) * kSeekStep, feedback);
         }
     }
+    if (input.is_pressed(Action::r3))
+        like_song(feedback);
     if (input.is_pressed(Action::jump_next))
         turn(1, feedback);
     else if (input.is_pressed(Action::jump_prev))
@@ -502,6 +526,13 @@ void NowPlayingScreen::update(float dt)
     cursor_.target =
         shift.capacity_seconds > 0.0f ? 1.0f - shift.behind_seconds / shift.capacity_seconds : 1.0f;
     cursor_.update(dt, reduced ? 60.0f : 18.0f);
+    heart_.update(dt, 5.0f);
+    if (session_.song != song_shown_)
+    {
+        song_shown_ = session_.song;
+        song_in_.start(0.6f);
+    }
+    song_in_.update(dt);
 
     const bool waiting = session_.status.playback_state == RADIO_PLAYBACK_CONNECTING ||
                          session_.status.playback_state == RADIO_PLAYBACK_BUFFERING;
@@ -621,6 +652,13 @@ void NowPlayingScreen::draw_station_text(ui::Canvas &canvas, const Layout &l,
     }
     ui::text(list, fonts.regular, fonts.regular.font->fit(place_line(station), 26.0f, l.column_w),
              x, 352.0f + below, 26.0f, kWhite.with_alpha(0.64f));
+    if (session_.has_playing && std::strcmp(station.uuid, session_.playing.uuid) == 0 &&
+        !session_.song.empty())
+    {
+        draw_song(canvas, x, 412.0f + below, l.column_w);
+        list.pop_opacity();
+        return;
+    }
     float at = x;
     for (const std::string &tag : split_list(station.tags, 3))
     {
@@ -629,6 +667,43 @@ void NowPlayingScreen::draw_station_text(ui::Canvas &canvas, const Layout &l,
             break;
         at += draw_chip(paint, at, 406.0f + below, label) + 12.0f;
     }
+    list.pop_opacity();
+}
+
+// What plays now, as the station names it: a note, the artist, the title,
+// and a heart once it is liked.
+void NowPlayingScreen::draw_song(ui::Canvas &canvas, float x, float cy, float w) const
+{
+    gfx::DrawList &list = canvas.list;
+    const ui::Fonts &fonts = canvas.fonts;
+    const float t = song_in_.running ? tween::quint_out(song_in_.progress()) : 1.0f;
+    const float dy = session_.settings.reduced_motion ? 0.0f : 14.0f * (1.0f - t);
+    list.push_opacity(t);
+    const Color accent = gfx::mix(accent_.value(), kWhite, 0.35f);
+    // A small equalizer is the note: it moves while the song plays.
+    draw_equalizer(list, session_, x + 2.0f, cy + 12.0f + dy, 22.0f, accent);
+    std::string artist, name;
+    split_song(session_.song, &artist, &name);
+    const bool liked = session_.song_liked();
+    const float heart_room = 52.0f;
+    float at = x + 40.0f;
+    const float room = w - 40.0f - heart_room;
+    if (!artist.empty())
+    {
+        const std::string shown = fonts.semibold.font->fit(artist, 26.0f, room * 0.45f);
+        ui::text(list, fonts.semibold, shown, at, baseline_for(cy + dy, 26.0f), 26.0f, kWhite);
+        at += fonts.semibold.measure(shown, 26.0f);
+        ui::text(list, fonts.regular, "  \xE2\x80\x94  ", at, baseline_for(cy + dy, 26.0f), 26.0f,
+                 kWhite.with_alpha(0.5f));
+        at += fonts.regular.measure("  \xE2\x80\x94  ", 26.0f);
+    }
+    const std::string title = fonts.regular.font->fit(name, 26.0f, x + 40.0f + room - at);
+    ui::text(list, fonts.regular, title, at, baseline_for(cy + dy, 26.0f), 26.0f,
+             kWhite.with_alpha(0.86f));
+    at += fonts.regular.measure(title, 26.0f) + 22.0f;
+    if (liked || heart_.value > 0.01f)
+        heart(list, at + 12.0f, cy + dy, 24.0f + 10.0f * heart_.value,
+              liked ? kRose : kWhite.with_alpha(0.4f * heart_.value));
     list.pop_opacity();
 }
 
@@ -1029,7 +1104,9 @@ int NowPlayingScreen::hints(ui::Hint *out, int capacity) const
         add({ui::Button::triangle, "Save clip"});
     }
     add({ui::Button::l2, "Station", ui::Button::r2});
-    if (session_.active())
+    if (session_.song_entry() >= 0)
+        add({ui::Button::right_stick, session_.song_liked() ? "Unlike song" : "Like song"});
+    else if (session_.active())
         add({ui::Button::touchpad, "Stop"});
     add({ui::Button::circle, "Back"});
     return count;

@@ -32,6 +32,7 @@ enum radio_file_t
 enum radio_folder_t
 {
     RADIO_FOLDER_CLIPS, // saved clips of live rewind, as WAV
+    RADIO_FOLDER_HISTORY, // the song history and the songs liked
     RADIO_FOLDER_COUNT
 };
 
