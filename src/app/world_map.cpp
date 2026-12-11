@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 #include <cstdint>
 #include <cstdio>
 #include <iterator>
@@ -46,6 +47,10 @@ const Color kLand = Color::rgb(0x1a2c3a);
 const Color kCream = Color::rgb(0xffe8b0);
 const Color kNeedle = Color::rgb(0xff6b57);
 const Color kGrid = Color::rgb(0x8fd3dc);
+const Color kNight = Color::rgb(0x01040b);
+const Color kDusk = Color::rgb(0xff9a5c); // the band where the sun sets or rises
+const Color kSun = Color::rgb(0xffd98a);
+const Color kDawn = Color::rgb(0xffc46b); // a country in the morning
 
 // Land is lit in cool tones by how much it broadcasts; the lights on it are
 // warm (heat_color), like a city seen from orbit.
@@ -263,10 +268,43 @@ void WorldMap::aim(bool snap, float dt)
     }
 }
 
+void WorldMap::set_time(std::int64_t unix_seconds)
+{
+    if (unix_seconds == now_)
+        return;
+    now_ = unix_seconds;
+    sun_ = subsolar_point(unix_seconds);
+}
+
+float WorldMap::solar_hour(int country) const
+{
+    if (country < 0 || country >= kCount)
+        return 0.0f;
+    return radio::solar_hour(sun_, atlas::longitude(country));
+}
+
+bool WorldMap::morning(int country) const
+{
+    return now_ != 0 && is_morning(solar_hour(country));
+}
+
+float WorldMap::night(float latitude, float longitude) const
+{
+    // Day down to the horizon, a warm band as the sun sets, then darker
+    // through twilight to full night 12 degrees below.
+    const float elevation = sun_elevation(sun_, latitude, longitude);
+    return tween::clamp01((1.0f - elevation) / 13.0f);
+}
+
 void WorldMap::update(float dt, bool reduced_motion)
 {
     reduced_ = reduced_motion;
     age_ += dt;
+    morning_.target = morning_mode_ ? 1.0f : 0.0f;
+    if (reduced_)
+        morning_.snap(morning_.target);
+    else
+        morning_.update(dt, 8.0f);
     const bool was_flying = flight_.running;
     flight_.update(dt);
     if (was_flying && !flight_.running)
@@ -315,6 +353,13 @@ void WorldMap::draw_land(gfx::DrawList &list, const View &v) const
             const Country &c = kCountries[i];
             const float h = i < kCount ? heat(i) : 0.0f;
             Color fill = land_color(h);
+            if (morning_.value > 0.01f && i < kCount)
+            {
+                if (h > 0.0f && morning(i))
+                    fill = gfx::mix(fill, kDawn, (0.25f + 0.45f * h) * morning_.value);
+                else
+                    fill = gfx::mix(fill, kOceanBottom, 0.5f * morning_.value);
+            }
             if (i == on_air_ && i != focus_)
                 fill = gfx::mix(fill, tone::live, 0.45f + 0.35f * level_);
             // Close up the country fills the window: it lights up less.
@@ -351,13 +396,101 @@ void WorldMap::draw_lights(gfx::DrawList &list, const View &v, float time) const
         const float twinkle =
             reduced_ ? 0.85f
                      : 0.62f + 0.38f * std::sin(time * (0.8f + 0.9f * phase) + phase * 6.2832f);
-        const float r = (1.8f + 4.6f * h) * grow;
-        const Color tint = heat_color(h);
+        float r = (1.8f + 4.6f * h) * grow;
+        Color tint = heat_color(h);
+        const float dark = now_ != 0 ? night(atlas::latitude(i), atlas::longitude(i)) : 0.0f;
+        r *= 1.0f + 0.25f * dark;
+        if (morning_.value > 0.01f)
+        {
+            if (morning(i))
+                tint = gfx::mix(tint, kDawn, 0.6f * morning_.value);
+            else
+                r *= 1.0f - 0.45f * morning_.value;
+        }
         if (h > 0.45f)
             list.circle(x, y, r * 5.0f, tint.with_alpha(0.06f * twinkle));
         list.circle(x, y, r * 2.6f, tint.with_alpha(0.16f * twinkle));
         list.circle(x, y, r, gfx::mix(kWhite, tint, 0.35f).with_alpha(0.55f + 0.45f * twinkle));
     }
+}
+
+void WorldMap::draw_night(gfx::DrawList &list, const View &v) const
+{
+    if (now_ == 0)
+        return;
+    // The night is drawn as layers, each where the sun is lower than a
+    // step below the horizon: stacked, they shade from dusk to deep night
+    // along a smooth curve. Along a meridian the sun's height rises to one
+    // peak, and one pole always has it above the horizon, so each layer is
+    // the run from the other pole up to one latitude.
+    const bool south_dark = sun_.latitude >= 0.0f;
+    const float pole = south_dark ? -90.0f : 90.0f;
+    const float step = 6.0f;
+    const int columns = static_cast<int>(v.plot.w / step) + 3;
+    std::vector<float> xy;
+    xy.reserve(static_cast<std::size_t>(columns + 2) * 2);
+    const float edge_y = south_dark ? v.plot.y + v.plot.h + 4.0f : v.plot.y - 4.0f;
+    struct Layer
+    {
+        float below; // degrees below the horizon
+        Color color;
+    };
+    const Layer layers[] = {
+        {-0.8f, kDusk.with_alpha(0.07f)},  {1.5f, kDusk.with_alpha(0.06f)},
+        {3.0f, kNight.with_alpha(0.09f)},  {5.0f, kNight.with_alpha(0.09f)},
+        {7.0f, kNight.with_alpha(0.09f)},  {9.0f, kNight.with_alpha(0.09f)},
+        {12.0f, kNight.with_alpha(0.09f)}, {16.0f, kNight.with_alpha(0.08f)},
+    };
+    for (const Layer &layer : layers)
+    {
+        const float threshold = -layer.below;
+        xy.clear();
+        for (int i = 0; i < columns; ++i)
+        {
+            const float x = v.plot.x - step + step * static_cast<float>(i);
+            const float lon = v.cx + (x - v.plot.cx()) / v.unit;
+            float lat = pole; // no night in this column
+            if (sun_elevation(sun_, pole, lon) < threshold)
+            {
+                lat = terminator_latitude(sun_, lon, threshold, pole);
+            }
+            float y = v.y(-lat);
+            y = std::clamp(y, v.plot.y - 4.0f, v.plot.y + v.plot.h + 4.0f);
+            xy.push_back(x);
+            xy.push_back(y);
+        }
+        const float right = xy[xy.size() - 2];
+        xy.push_back(right);
+        xy.push_back(edge_y);
+        xy.push_back(v.plot.x - step);
+        xy.push_back(edge_y);
+        list.polygon(xy.data(), static_cast<int>(xy.size() / 2), layer.color);
+    }
+}
+
+void WorldMap::draw_sun(gfx::DrawList &list, const View &v, float time) const
+{
+    if (now_ == 0)
+        return;
+    const float x = v.x(sun_.longitude);
+    const float y = v.y(-sun_.latitude);
+    if (x < v.plot.x - 60.0f || x > v.plot.x + v.plot.w + 60.0f)
+        return;
+    const float breathe = reduced_ ? 1.0f : 1.0f + 0.06f * std::sin(time * 1.3f);
+    list.circle(x, y, 70.0f * breathe, kSun.with_alpha(0.06f));
+    list.circle(x, y, 38.0f * breathe, kSun.with_alpha(0.12f));
+    // Rays, turning slowly.
+    const float turn = reduced_ ? 0.0f : time * 0.15f;
+    for (int i = 0; i < 12; ++i)
+    {
+        const float a = turn + static_cast<float>(i) * 0.5235988f;
+        const float inner = 17.0f;
+        const float outer = i % 2 == 0 ? 28.0f : 24.0f;
+        list.line(x + std::cos(a) * inner, y + std::sin(a) * inner, x + std::cos(a) * outer,
+                  y + std::sin(a) * outer, 2.5f, kSun.with_alpha(0.85f));
+    }
+    list.circle(x, y, 12.0f, kSun);
+    list.circle(x - 3.0f, y - 3.0f, 5.0f, kWhite.with_alpha(0.6f));
 }
 
 void WorldMap::draw_tag(ui::Canvas &canvas, float x, float y) const
@@ -596,6 +729,28 @@ void WorldMap::draw_hud(ui::Canvas &canvas, const ui::Theme &theme) const
              gfx::Align::right);
     ui::text(list, fonts.regular, "Natural Earth \xC2\xB7 Radio Browser", x, line, 15.0f,
              theme.text_muted.with_alpha(0.7f));
+    if (now_ != 0)
+    {
+        // The time the map is drawn for, under the compass.
+        const long long day = ((now_ % 86400) + 86400) % 86400;
+        char utc[32];
+        std::snprintf(utc, sizeof(utc), "%02lld:%02lld UTC", day / 3600, day / 60 % 60);
+        ui::text(list, fonts.mono, utc, nx, bounds_.y + 100.0f, 16.0f, kSun, gfx::Align::center);
+    }
+    if (morning_.value > 0.01f)
+    {
+        list.push_opacity(morning_.value);
+        const char *label = "MORNING NOW";
+        const float w = fonts.semibold.measure(label, 15.0f) + 2.5f * 11.0f + 58.0f;
+        const Rect chip{x - 2.0f, y + 62.0f, w, 34.0f};
+        list.bordered_rect(chip, 17.0f, Color::rgb(0x1a1204, 0.85f), 1.5f, kDawn.with_alpha(0.8f));
+        list.circle(chip.x + 22.0f, chip.cy(), 7.0f, kDawn);
+        ui::text(list, fonts.semibold, label, chip.x + 40.0f, chip.cy() + 5.5f, 15.0f, kDawn,
+                 gfx::Align::left, 2.5f);
+        ui::text(list, fonts.regular, "sunrise in the last four hours", chip.x + w + 14.0f,
+                 chip.cy() + 6.0f, 17.0f, theme.text_muted);
+        list.pop_opacity();
+    }
 }
 
 void WorldMap::draw(ui::Canvas &canvas, const ui::Theme &theme) const
@@ -626,6 +781,8 @@ void WorldMap::draw(ui::Canvas &canvas, const ui::Theme &theme) const
     }
 
     draw_land(list, v);
+    draw_night(list, v);
+    draw_sun(list, v, time);
     draw_sweep(list, v, time);
     draw_lights(list, v, time);
     draw_signal(canvas, v, time);

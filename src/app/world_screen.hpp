@@ -52,6 +52,9 @@ class WorldScreen
     int neighbour(const InputFrame &input) const;
     int by_rank(int step) const;
     void surprise(ui::Feedback &feedback);
+    void toggle_morning(ui::Feedback &feedback);
+    // L2 / R2 and the morning: the countries they step through.
+    bool counts_for_rank(int country) const;
     void land(ui::Feedback &feedback);
     void play_row(int row, ui::Feedback &feedback);
     int rows() const;
@@ -70,6 +73,7 @@ class WorldScreen
     float settle_ = 0.0f; // the list is read once the focus rests
     bool want_list_ = false;
     bool surprise_ = false; // play the first station when the flight lands
+    bool morning_ = false;  // Morning now: only where the sun rose lately
     std::uint32_t seed_ = 0x9e3779b9u;
     tween::Spring row_y_;
     tween::Spring deck_amount_; // 0 the map has the focus .. 1 the list

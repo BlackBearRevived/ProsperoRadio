@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <cstring>
 
 namespace radio
@@ -181,15 +182,78 @@ int WorldScreen::neighbour(const InputFrame &input) const
     return next;
 }
 
+bool WorldScreen::counts_for_rank(int country) const
+{
+    return !morning_ || map_.morning(country);
+}
+
 int WorldScreen::by_rank(int step) const
 {
     if (ranked_.empty())
         return -1;
     const unsigned rank = rank_of(country_);
-    const int at = rank == 0U ? 0 : static_cast<int>(rank) - 1 + step;
-    if (at < 0 || at >= static_cast<int>(ranked_.size()))
-        return -1;
-    return ranked_[static_cast<std::size_t>(at)];
+    const int size = static_cast<int>(ranked_.size());
+    // From where the focus is to the next country that counts; from off the
+    // list, to the busiest that counts.
+    int at = static_cast<int>(rank) - 1;
+    if (rank == 0U)
+        step = 1;
+    for (at += step; at >= 0 && at < size; at += step)
+    {
+        const int country = ranked_[static_cast<std::size_t>(at)];
+        if (counts_for_rank(country))
+            return country;
+    }
+    return -1;
+}
+
+void WorldScreen::toggle_morning(ui::Feedback &feedback)
+{
+    if (!morning_)
+    {
+        // The busiest country in the morning, unless the focus is one.
+        int first = -1;
+        for (int country : ranked_)
+        {
+            if (map_.morning(country))
+            {
+                first = country;
+                break;
+            }
+        }
+        if (first < 0)
+        {
+            feedback.play(audio::Cue::error);
+            refused_.trigger();
+            session_.toasts.push(ui::StatusKind::info, "Nowhere on air is in the morning",
+                                 "Try again in a little while.", 3.0f);
+            return;
+        }
+        morning_ = true;
+        if (!map_.morning(country_))
+            focus_country(first, false);
+        feedback.play(audio::Cue::open, 1.08f);
+        unsigned countries = 0;
+        unsigned stations = 0;
+        for (int country : ranked_)
+        {
+            if (map_.morning(country))
+            {
+                ++countries;
+                stations += stations_in(country);
+            }
+        }
+        char detail[96];
+        std::snprintf(detail, sizeof(detail), "%u countries and %s stations are starting the day.",
+                      countries, group_digits(stations).c_str());
+        session_.toasts.push(ui::StatusKind::info, "Morning now", detail, 3.5f);
+    }
+    else
+    {
+        morning_ = false;
+        feedback.play(audio::Cue::back);
+    }
+    map_.set_morning(morning_);
 }
 
 void WorldScreen::surprise(ui::Feedback &feedback)
@@ -326,6 +390,11 @@ WorldScreen::Result WorldScreen::handle(const InputFrame &input, ui::Feedback &f
         feedback.play(audio::Cue::open);
         return Result::none;
     }
+    if (input.is_pressed(Action::r3))
+    {
+        toggle_morning(feedback);
+        return Result::none;
+    }
     if (input.is_pressed(Action::west))
     {
         map_.set_zoom((map_.zoom() + 1) % WorldMap::kZoomLevels);
@@ -388,13 +457,19 @@ void WorldScreen::update(float dt)
     if (!want_list_)
         stations_.prefetch(0, kRows - 1);
 
-    char caption[64];
+    map_.set_time(static_cast<std::int64_t>(std::time(nullptr)));
+    char caption[96];
     const unsigned count = stations_in(country_);
+    // The sun's time there: what the morning goes by.
+    const float hour = map_.solar_hour(country_);
+    const int minutes = static_cast<int>(hour * 60.0f) % (24 * 60);
+    char sun[24];
+    std::snprintf(sun, sizeof(sun), "%02d:%02d by the sun", minutes / 60, minutes % 60);
     if (count != 0U)
-        std::snprintf(caption, sizeof(caption), "%s stations  \xC2\xB7  %s on air",
-                      group_digits(count).c_str(), ordinal(rank_of(country_)).c_str());
+        std::snprintf(caption, sizeof(caption), "%s stations  \xC2\xB7  %s on air  \xC2\xB7  %s",
+                      group_digits(count).c_str(), ordinal(rank_of(country_)).c_str(), sun);
     else
-        std::snprintf(caption, sizeof(caption), "No stations yet");
+        std::snprintf(caption, sizeof(caption), "No stations yet  \xC2\xB7  %s", sun);
     map_.set_caption(caption);
 
     const bool on_air = session_.has_playing && session_.active();
@@ -583,8 +658,9 @@ int WorldScreen::hints(ui::Hint *out, int capacity) const
     }
     add({ui::Button::cross, "Stations"});
     add({ui::Button::square, "Zoom"});
-    add({ui::Button::l2, "Busiest", ui::Button::r2});
+    add({ui::Button::l2, morning_ ? "Busiest in the morning" : "Busiest", ui::Button::r2});
     add({ui::Button::triangle, "Surprise me"});
+    add({ui::Button::right_stick, morning_ ? "Whole world" : "Morning now"});
     return count;
 }
 

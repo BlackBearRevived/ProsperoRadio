@@ -5,7 +5,9 @@
 #pragma once
 
 #include "app/kit.hpp"
+#include "radio_sun.hpp"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -80,6 +82,23 @@ class WorldMap
         return flight_.running;
     }
 
+    // The time (seconds since 1970, UTC): the night side is shaded and the
+    // sun shown where it stands overhead.
+    void set_time(std::int64_t unix_seconds);
+    const SubsolarPoint &sun() const
+    {
+        return sun_;
+    }
+    // The sun's hour in a country (0..24), from its longitude.
+    float solar_hour(int country) const;
+    bool morning(int country) const;
+    // Morning now: the countries where the sun rose a few hours ago glow,
+    // the rest of the world steps back.
+    void set_morning(bool on)
+    {
+        morning_mode_ = on;
+    }
+
     void update(float dt, bool reduced_motion);
     void draw(ui::Canvas &canvas, const ui::Theme &theme) const;
 
@@ -99,6 +118,10 @@ class WorldMap
 
     void draw_land(gfx::DrawList &list, const View &v) const;
     void draw_lights(gfx::DrawList &list, const View &v, float time) const;
+    // 0 full day .. 1 full night, at a place.
+    float night(float latitude, float longitude) const;
+    void draw_night(gfx::DrawList &list, const View &v) const;
+    void draw_sun(gfx::DrawList &list, const View &v, float time) const;
     void draw_signal(ui::Canvas &canvas, const View &v, float time) const;
     // What plays, said where it comes from.
     void draw_tag(ui::Canvas &canvas, float x, float y) const;
@@ -125,6 +148,10 @@ class WorldMap
     float flight_span_ = 0.0f;
     float flight_lat_from_ = 0.0f;
     float age_ = 0.0f;
+    std::int64_t now_ = 0;
+    SubsolarPoint sun_{0.0f, 0.0f};
+    bool morning_mode_ = false;
+    tween::Spring morning_; // 0 the whole world .. 1 morning now
 };
 
 } // namespace radio
