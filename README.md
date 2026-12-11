@@ -37,6 +37,9 @@ The picture shows ProsperoRadio running on a PlayStation 5 with a station on air
   a Now Playing view with a visualizer, a letter rail on every station list,
   sound controls (volume, bass, treble, balance), PS5 text input, and station
   names in every script.
+- Follow what plays: songs the stations name in their stream appear on Now
+  Playing, are kept in a Song history grouped by when you heard them, and can
+  be liked (R3 or Triangle) and played again from there.
 
 ## Project foundations
 
@@ -180,6 +183,7 @@ mounts it from). Everything it writes is in `/data/prosperoradio`:
 ├── config/     settings.txt, the favourites, the update check's sequence number
 ├── catalog/    the station catalogue (rebuilt by a refresh)
 ├── clips/      clips saved from live rewind, as WAV
+├── history/    songs.tsv: the songs heard and the songs liked
 └── logs/       prosperoradio.log and the previous session's
 ```
 

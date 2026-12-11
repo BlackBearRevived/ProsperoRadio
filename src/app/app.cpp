@@ -24,6 +24,7 @@ constexpr float kHeaderY = 76.0f; // the centre line of the top row
 enum MenuTag : int
 {
     kMenuPlayer,
+    kMenuSongs,
     kMenuRefresh,
     kMenuSettings,
     kMenuAbout,
@@ -41,8 +42,8 @@ constexpr const char *kCredits =
 
 App::App(const ui::Fonts &fonts, std::uint32_t glass_texture, std::string version)
     : session_(fonts), home_(session_), letters_(session_), search_(session_), world_(session_),
-      player_(session_), room_(session_, version), update_(session_), glass_texture_(glass_texture),
-      version_(std::move(version))
+      player_(session_), room_(session_, version), songs_(session_), update_(session_),
+      glass_texture_(glass_texture), version_(std::move(version))
 {
     const ui::Theme &theme = session_.theme;
 
@@ -165,6 +166,7 @@ void App::open_menu(ui::Feedback &feedback)
     };
     if (session_.has_playing && !player_open_)
         add("Now Playing", kMenuPlayer);
+    add("Song history", kMenuSongs);
     add("Refresh catalogue", kMenuRefresh);
     add("Settings", kMenuSettings);
     add("About and credits", kMenuAbout);
@@ -203,6 +205,9 @@ void App::run_menu(int tag, ui::Feedback &feedback)
     {
     case kMenuPlayer:
         open_player(feedback);
+        break;
+    case kMenuSongs:
+        songs_.open(feedback);
         break;
     case kMenuRefresh:
         refresh(feedback);
@@ -399,6 +404,12 @@ void App::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     {
         about_.handle(input, feedback);
     }
+    else if (songs_.is_open())
+    {
+        // A station started from the history: Now Playing is behind it.
+        if (songs_.handle(input, feedback) == SongsScreen::Result::played && !player_open_)
+            open_player(feedback);
+    }
     else if (room_.is_open())
     {
         if (room_.handle(input, feedback) == ControlRoom::Result::refresh)
@@ -451,6 +462,7 @@ void App::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     player_.update(dt);
     menu_.update(dt);
     room_.update(dt);
+    songs_.update(dt);
     about_.update(dt);
     closing_.update(dt);
     offline_.update(dt);
@@ -637,7 +649,7 @@ void App::draw(Frame &frame) const
     const float p = tween::clamp01(player_amount_.value);
     const bool reduced = session_.settings.reduced_motion;
     // Settings take the whole screen: what was there steps back.
-    const float room = tween::smoothstep(room_.shown());
+    const float room = tween::smoothstep(std::max(room_.shown(), songs_.shown()));
     list.push_opacity(1.0f - room);
 
     // The browsing screens sink back while Now Playing comes forward.
@@ -680,8 +692,10 @@ void App::draw(Frame &frame) const
     if (room > 0.01f)
     {
         room_.draw(canvas);
+        songs_.draw(canvas);
         ui::Hint hints[4];
-        const int count = room_.hints(hints, 4);
+        const int count =
+            songs_.shown() > room_.shown() ? songs_.hints(hints, 4) : room_.hints(hints, 4);
         list.push_opacity(room);
         ui::draw_hints(list, session_.fonts, ui::GlyphStyle::dark(), hints, count,
                        gfx::kVirtualWidth - kMargin, true);

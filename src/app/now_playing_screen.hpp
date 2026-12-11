@@ -72,6 +72,8 @@ class NowPlayingScreen
     void favorite(ui::Feedback &feedback);
     void seek(float seconds, ui::Feedback &feedback);
     void save_clip(ui::Feedback &feedback);
+    void like_song(ui::Feedback &feedback);
+    void draw_song(ui::Canvas &canvas, float x, float cy, float w) const;
     void refuse(ui::Feedback &feedback, float direction);
     void rebuild_list();
     const char *state_word() const;
@@ -127,6 +129,9 @@ class NowPlayingScreen
     ui::Pulse seeked_;
     float seeked_by_ = 0.0f;
     tween::Spring cursor_; // where the knob sits on the line, 0..1
+    ui::Pulse heart_;
+    tween::Timer song_in_; // a new title slides in
+    std::string song_shown_;
 };
 
 } // namespace radio

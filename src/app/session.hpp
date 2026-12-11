@@ -6,10 +6,13 @@
 
 #include "app/catalog.hpp"
 #include "app/kit.hpp"
+#include "radio_history.hpp"
 #include "radio_service.hpp"
 #include "ui/components/toast.hpp"
 
 #include <array>
+#include <cstdint>
+#include <string>
 #include <vector>
 
 namespace radio
@@ -72,6 +75,19 @@ class Session
     int minute = 0;
     ui::ToastStack toasts;
 
+    // ---- songs ----
+    // What the station says it plays now ("Artist - Title"); empty when it
+    // names nothing.
+    std::string song;
+    SongHistory songs;
+    unsigned songs_revision = 0; // counts every change of the history
+    static std::int64_t now();   // seconds since 1970
+    // The history entry of what plays now, or -1.
+    int song_entry() const;
+    bool song_liked() const;
+    // Likes or unlikes a history entry, with its cue and toast.
+    bool toggle_like(std::size_t entry, ui::Feedback &feedback);
+
     void poll(float dt);
 
     // The settings as the listener left them: read once at start, written
@@ -128,6 +144,8 @@ class Session
     void load_facets();
     void start_pending();
     void update_levels(float dt);
+    void poll_song(float dt);
+    void songs_changed();
 
     Catalog play_list_;
     unsigned play_index_ = 0;
@@ -139,6 +157,9 @@ class Session
     bool last_refreshing_ = false;
     radio_playback_state_t last_state_ = RADIO_PLAYBACK_STOPPED;
     unsigned clip_serial_ = 0;
+    unsigned song_serial_ = ~0U;
+    bool songs_dirty_ = false;
+    float songs_wait_ = 0.0f;
 };
 
 } // namespace radio

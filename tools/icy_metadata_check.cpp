@@ -87,5 +87,49 @@ int main(void)
     icy_metadata_reader_init(&reader, test_read, &source, 0U);
     assert(icy_metadata_read(&reader, output, 4U) == 4);
     assert(memcmp(output, stream, 4U) == 0);
+
+    // Whole blocks reach the listener, and the audio around them is intact.
+    static const char song[] = "StreamTitle='Daft Punk - One More Time';";
+    uint8_t titled[5U + 1U + 48U + 5U];
+    memcpy(titled, "abcde", 5U);
+    titled[5] = 3U;
+    memset(titled + 6U, 0, 48U);
+    memcpy(titled + 6U, song, sizeof(song) - 1U);
+    memcpy(titled + 54U, "FGHIJ", 5U);
+    struct seen_t {
+        char title[128];
+        int blocks;
+    } seen = {{0}, 0};
+    source = (test_reader_t){titled, sizeof(titled), 0U, 7U, SIZE_MAX};
+    icy_metadata_reader_init(&reader, test_read, &source, 5U);
+    reader.on_metadata = [](void *context, const char *block, size_t size) {
+        auto *into = static_cast<seen_t *>(context);
+        ++into->blocks;
+        icy_stream_title(block, size, into->title, sizeof(into->title));
+    };
+    reader.metadata_context = &seen;
+    assert(read_all(&reader, output, 10U) == 10U);
+    assert(memcmp(output, "abcdeFGHIJ", 10U) == 0);
+    assert(seen.blocks == 1);
+    assert(strcmp(seen.title, "Daft Punk - One More Time") == 0);
+
+    char title[64];
+    static const char quote[] = "StreamTitle='Guns N' Roses - Don't Cry';StreamUrl='';";
+    assert(icy_stream_title(quote, sizeof(quote) - 1U, title, sizeof(title)) > 0U);
+    assert(strcmp(title, "Guns N' Roses - Don't Cry") == 0);
+    static const char latin[] = "StreamTitle='Caf\xe9 del Mar';";
+    assert(icy_stream_title(latin, sizeof(latin) - 1U, title, sizeof(title)) > 0U);
+    assert(strcmp(title, "Caf\xc3\xa9 del Mar") == 0);
+    static const char utf8[] = "StreamTitle='\xd0\x9a\xd0\xb8\xd0\xbd\xd0\xbe';";
+    assert(icy_stream_title(utf8, sizeof(utf8) - 1U, title, sizeof(title)) == 8U);
+    static const char gap[] = "StreamTitle=' - ';";
+    assert(icy_stream_title(gap, sizeof(gap) - 1U, title, sizeof(title)) == 0U);
+    static const char none[] = "StreamUrl='http://example.com';";
+    assert(icy_stream_title(none, sizeof(none) - 1U, title, sizeof(title)) == 0U);
+    static const char unterminated[] = "StreamTitle='Cut short";
+    assert(icy_stream_title(unterminated, sizeof(unterminated) - 1U, title, sizeof(title)) > 0U);
+    assert(strcmp(title, "Cut short") == 0);
+    char tiny[4];
+    assert(icy_stream_title(utf8, sizeof(utf8) - 1U, tiny, sizeof(tiny)) == 2U);
     return 0;
 }

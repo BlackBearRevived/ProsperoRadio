@@ -88,20 +88,24 @@ int icy_metadata_read(void *context, void *data, size_t size)
     if (reader->interval == 0U)
         return reader->read(reader->context, data, size);
 
-    uint8_t discard[256];
     for (;;)
     {
         if (reader->metadata_remaining != 0U)
         {
-            const size_t wanted = reader->metadata_remaining < sizeof(discard)
-                                      ? reader->metadata_remaining
-                                      : sizeof(discard);
-            const int received = reader->read(reader->context, discard, wanted);
+            // The block is kept whole: it is at most 4080 bytes.
+            const size_t room = sizeof(reader->block) - reader->block_size;
+            const size_t wanted =
+                reader->metadata_remaining < room ? reader->metadata_remaining : room;
+            const int received =
+                reader->read(reader->context, reader->block + reader->block_size, wanted);
             if (received <= 0)
                 return received;
             if ((size_t)received > wanted)
                 return -1;
+            reader->block_size += (size_t)received;
             reader->metadata_remaining -= (size_t)received;
+            if (reader->metadata_remaining == 0U && reader->on_metadata != nullptr)
+                reader->on_metadata(reader->metadata_context, reader->block, reader->block_size);
             continue;
         }
         if (reader->audio_remaining == 0U)
@@ -113,6 +117,7 @@ int icy_metadata_read(void *context, void *data, size_t size)
             if (received != 1)
                 return -1;
             reader->metadata_remaining = (size_t)length * 16U;
+            reader->block_size = 0U;
             reader->audio_remaining = reader->interval;
             continue;
         }
@@ -126,4 +131,126 @@ int icy_metadata_read(void *context, void *data, size_t size)
         reader->audio_remaining -= (size_t)received;
         return received;
     }
+}
+
+static size_t append_utf8(char *out, size_t capacity, size_t at, unsigned codepoint)
+{
+    if (codepoint < 0x80U)
+    {
+        if (at + 1U < capacity)
+            out[at++] = (char)codepoint;
+        return at;
+    }
+    if (at + 2U < capacity)
+    {
+        out[at++] = (char)(0xC0U | (codepoint >> 6));
+        out[at++] = (char)(0x80U | (codepoint & 0x3FU));
+    }
+    return at;
+}
+
+/* Valid UTF-8 as it is; anything else is read as Latin-1. */
+static bool valid_utf8(const unsigned char *text, size_t size)
+{
+    size_t i = 0;
+    while (i < size)
+    {
+        const unsigned char c = text[i];
+        size_t extra = 0;
+        if (c >= 0x80U)
+        {
+            if ((c >> 5) == 6U)
+                extra = 1;
+            else if ((c >> 4) == 14U)
+                extra = 2;
+            else if ((c >> 3) == 30U)
+                extra = 3;
+            else
+                return false;
+            if (i + extra >= size)
+                return false;
+        }
+        for (size_t k = 1; k <= extra; ++k)
+            if ((text[i + k] & 0xC0U) != 0x80U)
+                return false;
+        i += extra + 1U;
+    }
+    return true;
+}
+
+size_t icy_stream_title(const char *block, size_t size, char *out, size_t capacity)
+{
+    if (out == nullptr || capacity == 0U)
+        return 0U;
+    out[0] = '\0';
+    if (block == nullptr)
+        return 0U;
+    // The block may be padded with NULs: it ends at the first.
+    size_t length = 0;
+    while (length < size && block[length] != '\0')
+        ++length;
+    static const char kKey[] = "StreamTitle='";
+    const size_t key = sizeof(kKey) - 1U;
+    size_t start = SIZE_MAX;
+    for (size_t i = 0; i + key <= length; ++i)
+    {
+        if (memcmp(block + i, kKey, key) == 0)
+        {
+            start = i + key;
+            break;
+        }
+    }
+    if (start == SIZE_MAX)
+        return 0U;
+    // A title may hold apostrophes: it ends at "';", or at the last quote.
+    size_t end = SIZE_MAX;
+    for (size_t i = start; i + 1U < length; ++i)
+    {
+        if (block[i] == '\'' && block[i + 1U] == ';')
+        {
+            end = i;
+            break;
+        }
+    }
+    if (end == SIZE_MAX)
+    {
+        end = length;
+        while (end > start && block[end - 1U] != '\'')
+            --end;
+        if (end == start)
+            end = length;
+        else
+            --end;
+    }
+    while (start < end && (block[start] == ' ' || block[start] == '\t'))
+        ++start;
+    while (end > start && (block[end - 1U] == ' ' || block[end - 1U] == '\t'))
+        --end;
+    const auto *text = reinterpret_cast<const unsigned char *>(block + start);
+    const size_t count = end - start;
+    size_t at = 0;
+    if (valid_utf8(text, count))
+    {
+        at = count < capacity - 1U ? count : capacity - 1U;
+        // Never cut a character in two.
+        while (at > 0U && at < count && (text[at] & 0xC0U) == 0x80U)
+            --at;
+        memcpy(out, text, at);
+    }
+    else
+    {
+        for (size_t i = 0; i < count; ++i)
+            at = append_utf8(out, capacity, at, text[i]);
+    }
+    out[at] = '\0';
+    // " - " alone is what a station sends between songs.
+    bool meaningful = false;
+    for (size_t i = 0; i < at; ++i)
+        meaningful = meaningful || (out[i] != ' ' && out[i] != '-');
+    if (!meaningful)
+    {
+        out[0] = '\0';
+        return 0U;
+    }
+    return at;
 }

@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <ctime>
 
 namespace radio
 {
@@ -71,6 +72,9 @@ void Session::load_settings()
         }
     }
     apply_audio();
+    std::string history;
+    if (radio_history_load(&history))
+        songs.parse(history);
 }
 
 void Session::save_settings() const
@@ -198,7 +202,75 @@ void Session::poll(float dt)
     last_state_ = status.playback_state;
     polled_ = true;
 
+    poll_song(dt);
+
     update_levels(dt);
+}
+
+std::int64_t Session::now()
+{
+    return static_cast<std::int64_t>(std::time(nullptr));
+}
+
+void Session::poll_song(float dt)
+{
+    char title[256];
+    unsigned serial = 0;
+    radio_service_get_song(title, sizeof(title), &serial);
+    if (serial != song_serial_)
+    {
+        song_serial_ = serial;
+        song = title;
+        if (!song.empty() && has_playing &&
+            songs.add(now(), song, playing.name, playing.uuid, playing.country_code))
+            songs_changed();
+    }
+    // Written a moment after the last change, not at every title.
+    if (songs_dirty_)
+    {
+        songs_wait_ += dt;
+        if (songs_wait_ >= 2.0f)
+        {
+            radio_history_save(songs.serialize());
+            songs_dirty_ = false;
+        }
+    }
+}
+
+void Session::songs_changed()
+{
+    ++songs_revision;
+    songs_dirty_ = true;
+    songs_wait_ = 0.0f;
+}
+
+int Session::song_entry() const
+{
+    if (song.empty() || !has_playing)
+        return -1;
+    return songs.find(song, playing.uuid);
+}
+
+bool Session::song_liked() const
+{
+    const int entry = song_entry();
+    return entry >= 0 && songs.entries()[static_cast<std::size_t>(entry)].liked;
+}
+
+bool Session::toggle_like(std::size_t entry, ui::Feedback &feedback)
+{
+    if (entry >= songs.entries().size())
+        return false;
+    const bool liked = songs.toggle_like(entry);
+    songs_changed();
+    feedback.play(liked ? audio::Cue::select : audio::Cue::back);
+    if (liked)
+        feedback.rumble(0.3f, 0.05f);
+    std::string artist, name;
+    split_song(songs.entries()[entry].title, &artist, &name);
+    toasts.push(liked ? ui::StatusKind::success : ui::StatusKind::info,
+                liked ? "Song liked" : "Like removed", name, 2.5f);
+    return liked;
 }
 
 void Session::update_levels(float dt)

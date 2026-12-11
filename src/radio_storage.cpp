@@ -48,6 +48,7 @@ constexpr Entry kFiles[RADIO_FILE_COUNT] = {
 
 constexpr const char *kFolders[RADIO_FOLDER_COUNT] = {
     "clips",
+    "history",
 };
 
 int g_status = -1;
