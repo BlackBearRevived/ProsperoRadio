@@ -167,6 +167,8 @@ struct State
     float shift_behind = 0.0f;
     bool shift_paused = false;
     unsigned clip_serial = 0;
+    float clock = 0.0f;  // seconds of the tour, for the made-up wall clock
+    float volume = 1.0f; // as the app last set it
 } g;
 
 unsigned catalogue_size()
@@ -438,7 +440,25 @@ bool radio_history_save(const std::string &)
 
 // ---- the platform ----
 
-void radio_audio_configure(const radio_audio_settings_t &) {}
+void radio_audio_configure(const radio_audio_settings_t &settings)
+{
+    g.volume = settings.volume;
+}
+
+// A made-up evening in Rome that runs twenty times as fast as the tour, so a
+// wake-up set for 07:00 rings within it: 06:40 there at the start.
+std::int64_t radio_clock_utc()
+{
+    constexpr std::int64_t kStart = 1797054000; // 2026-12-12 05:40 UTC
+    g.clock += 1.0f / 60.0f;
+    return kStart + static_cast<std::int64_t>(g.clock * 20.0f);
+}
+
+bool radio_clock_offset(int *minutes)
+{
+    *minutes = 60;
+    return true;
+}
 
 void radio_audio_meter(float *left, float *right)
 {

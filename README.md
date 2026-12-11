@@ -43,6 +43,11 @@ The picture shows ProsperoRadio running on a PlayStation 5 with a station on air
 - See day and night on the World map: the night side is shaded where the sun
   really is, and Morning now (R3) lights the countries where the sun rose in
   the last few hours, so L2 / R2 tour the stations starting their day.
+- Fall asleep and wake up to the radio (Options > Sleep and wake-up): a sleep
+  timer fades the station out and the screen sinks to a dim clock; at the
+  wake-up time a chosen station starts quietly and rises to full volume over a
+  sunrise, with a nine-minute snooze. The app must stay open and the console
+  on; it uses the console's own time zone.
 
 ## Project foundations
 

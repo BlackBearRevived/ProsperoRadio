@@ -173,6 +173,24 @@ constexpr Step kTour[] = {
     {40, kNone, kStill, "songs-4-focus"},
     {1, hui::Action::west, kStill, nullptr},
     {50, kNone, kStill, "songs-5-liked-only"},
+    {1, hui::Action::back, kStill, nullptr},
+    {40, kNone, kStill, nullptr},
+    // Sleep and wake-up: a 15-minute sleep timer and the 07:00 wake-up (the
+    // made-up clock runs twenty times as fast), the dim bedside clock, then
+    // the sunrise when it rings.
+    {1, hui::Action::menu, kStill, nullptr},
+    {30, kNone, hui::Direction::down, nullptr},
+    {20, hui::Action::confirm, kStill, nullptr},
+    {40, kNone, hui::Direction::right, nullptr},
+    {20, kNone, hui::Direction::down, nullptr},
+    {20, kNone, hui::Direction::down, nullptr},
+    {20, hui::Action::confirm, kStill, nullptr},
+    {50, kNone, kStill, "sleep-1-sheet"},
+    {1, hui::Action::back, kStill, nullptr},
+    {60, kNone, kStill, "sleep-2-header"},
+    {1250, kNone, kStill, "sleep-3-dim"},
+    {1250, kNone, kStill, "sleep-4-wake"},
+    {600, kNone, kStill, "sleep-5-sunrise"},
 };
 
 } // namespace
@@ -225,7 +243,6 @@ int main(int argc, char **argv)
     hui::save::ensure_directory(output);
 
     radio::App app(fonts, renderer.glass_texture(), "1.000.011");
-    app.set_time(21, 30);
     radio::Frame frame;
     std::vector<unsigned char> pixels(static_cast<std::size_t>(kWidth * kHeight * 4));
     bool ok = true;
