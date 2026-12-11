@@ -11,6 +11,7 @@
 // too, as reel-NNNNN.ppm, for an animated clip.
 
 #include "app/app.hpp"
+#include "app/app_icon.hpp"
 #include "core/save_file.hpp"
 #include "gfx/gl_program.hpp"
 #include "gfx/renderer.hpp"
@@ -102,15 +103,11 @@ struct Step
 constexpr hui::Action kNone = hui::Action::count;
 constexpr hui::Direction kStill = hui::Direction::none;
 
-// Popular, across the tabs to World, round the map, into a country's
+// Popular, the next tab over to World, round the map, into a country's
 // stations, on air, a spin round the world, and the signal back home.
 constexpr Step kTour[] = {
     {90, kNone, kStill, "popular"},
     {10, hui::Action::page_next, kStill, nullptr},
-    {12, hui::Action::page_next, kStill, nullptr},
-    {12, hui::Action::page_next, kStill, nullptr},
-    {12, hui::Action::page_next, kStill, nullptr},
-    {12, hui::Action::page_next, kStill, nullptr},
     {100, kNone, kStill, "world-1-overview"},
     {1, hui::Action::jump_next, kStill, nullptr},
     {70, kNone, kStill, "world-2-germany"},
@@ -199,7 +196,7 @@ int main(int argc, char **argv)
 {
     if (argc < 3)
     {
-        std::fprintf(stderr, "usage: %s <fonts dir> <output dir>\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <fonts dir> <output dir> [app-icon.rgba]\n", argv[0]);
         return 2;
     }
     const std::string fonts_dir = argv[1];
@@ -243,6 +240,8 @@ int main(int argc, char **argv)
     hui::save::ensure_directory(output);
 
     radio::App app(fonts, renderer.glass_texture(), "1.000.011");
+    if (argc > 3)
+        app.set_app_icon(radio::load_app_icon(renderer.batch(), argv[3]));
     radio::Frame frame;
     std::vector<unsigned char> pixels(static_cast<std::size_t>(kWidth * kHeight * 4));
     bool ok = true;

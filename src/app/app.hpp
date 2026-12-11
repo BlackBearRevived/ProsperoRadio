@@ -40,6 +40,12 @@ class App
     // it); version is shown in About.
     App(const ui::Fonts &fonts, std::uint32_t glass_texture, std::string version);
 
+    // The app's icon (app/app_icon.hpp), for the header and Settings.
+    void set_app_icon(std::uint32_t texture)
+    {
+        session_.app_icon = texture;
+    }
+
     // The wall clock for the status corner; a negative hour hides it.
     void set_time(int hour, int minute);
 
@@ -54,19 +60,22 @@ class App
     }
 
   private:
+    // What the active tab shows; tab_of() is the tab that shows a view.
+    View view() const;
+    static int tab_of(View view);
     bool discovering() const
     {
-        return tabs_.active() == static_cast<int>(View::discover);
+        return view() == View::discover;
     }
     // Favorites: the alphabetical list with the letter rail.
     bool lettered() const
     {
-        return tabs_.active() == static_cast<int>(View::favorites);
+        return view() == View::favorites;
     }
     // World: the map.
     bool mapping() const
     {
-        return tabs_.active() == static_cast<int>(View::world);
+        return view() == View::world;
     }
     void show_tab(int index, bool glide);
     void tab_changed();

@@ -14,6 +14,14 @@ struct radio_catalog_store_t {
     void * database;
     void * upsert_station;
     int error;
+    // The last count asked for, kept while nothing in the database changes:
+    // a list asks for it with every page it reads.
+    bool count_valid;
+    bool count_favorites;
+    radio_catalog_query_t count_query;
+    int count_changes;     // sqlite3_total_changes() when it was counted
+    int64_t count_version; // PRAGMA data_version when it was counted
+    size_t count_value;
 };
 
 bool radio_catalog_store_global_init(void * page_cache, size_t bytes);

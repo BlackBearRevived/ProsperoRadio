@@ -55,6 +55,9 @@ class Session
     const ui::Fonts &fonts;
     ui::Theme theme;
     Settings settings;
+    // The app's own icon, a texture (assets/app-icon.rgba); 0 when it could
+    // not be read, and the drawn mark stands in.
+    std::uint32_t app_icon = 0;
 
     // ---- the service, as of this frame ----
     radio_service_status_t status{};

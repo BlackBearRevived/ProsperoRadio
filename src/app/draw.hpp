@@ -38,6 +38,9 @@ void draw_equalizer(gfx::DrawList &list, const Session &session, float x, float 
                     float height, Color color);
 // The app's mark: a transmitter and two waves.
 void draw_logo(gfx::DrawList &list, float cx, float cy, float size, Color color);
+// The app's icon in a square of `size`, its corners rounded like the
+// console's; the mark above when the icon is missing.
+void draw_app_icon(gfx::DrawList &list, std::uint32_t texture, float cx, float cy, float size);
 // The frosted panel every floating part of a screen rests on.
 void draw_glass(ui::Canvas &canvas, const ui::Theme &theme, const Rect &r, float radius = -1.0f);
 

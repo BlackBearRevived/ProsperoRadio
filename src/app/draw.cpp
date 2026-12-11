@@ -149,6 +149,17 @@ void draw_logo(gfx::DrawList &list, float cx, float cy, float size, Color color)
     list.circle(cx, base, s * 0.07f, color);
 }
 
+void draw_app_icon(gfx::DrawList &list, std::uint32_t texture, float cx, float cy, float size)
+{
+    if (texture == 0)
+    {
+        draw_logo(list, cx, cy, size, tone::teal);
+        return;
+    }
+    list.image(texture, {cx - size * 0.5f, cy - size * 0.5f, size, size}, gfx::kFullUv, kWhite,
+               size * 0.2f);
+}
+
 void draw_glass(ui::Canvas &canvas, const ui::Theme &theme, const Rect &r, float radius)
 {
     ui::draw_overlay_panel(canvas, theme, r, true, 0.55f, radius);

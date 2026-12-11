@@ -79,6 +79,13 @@ static bool execute(radio_catalog_store_t *store, const char *sql)
     return set_error(store, result);
 }
 
+static bool same_query(const radio_catalog_query_t *a, const radio_catalog_query_t *b)
+{
+    return strcmp(a->name, b->name) == 0 && strcmp(a->country_code, b->country_code) == 0 &&
+           strcmp(a->tag, b->tag) == 0 && strcmp(a->language, b->language) == 0 &&
+           a->bitrate_min == b->bitrate_min;
+}
+
 static bool prepare(radio_catalog_store_t *store, const char *sql, sqlite3_stmt **statement)
 {
     return set_error(store, sqlite3_prepare_v2(database(store), sql, -1, statement, nullptr));
@@ -240,8 +247,14 @@ bool radio_catalog_store_open(radio_catalog_store_t *store, const char *path)
                  "click_count INTEGER NOT NULL,click_trend INTEGER NOT NULL,"
                  "hls INTEGER NOT NULL,sync_id INTEGER NOT NULL) WITHOUT ROWID;"
                  "CREATE INDEX IF NOT EXISTS stations_clicks ON stations(click_count DESC);"
-                 "CREATE INDEX IF NOT EXISTS stations_trend ON stations(click_trend DESC);"
-                 "CREATE INDEX IF NOT EXISTS stations_votes ON stations(votes DESC);"
+                 /* Trending and Top rated break ties by clicks: an index on the
+                  * first key alone leaves SQLite sorting the ties on every page. */
+                 "DROP INDEX IF EXISTS stations_trend;"
+                 "DROP INDEX IF EXISTS stations_votes;"
+                 "CREATE INDEX IF NOT EXISTS stations_trend_order "
+                 "ON stations(click_trend DESC,click_count DESC);"
+                 "CREATE INDEX IF NOT EXISTS stations_votes_order "
+                 "ON stations(votes DESC,click_count DESC);"
                  "CREATE INDEX IF NOT EXISTS stations_country ON stations(country_code);"
                  "CREATE INDEX IF NOT EXISTS stations_name ON stations(ltrim(name) COLLATE NOCASE);"
                  "CREATE TABLE IF NOT EXISTS favorites("
@@ -439,10 +452,40 @@ size_t radio_catalog_store_query_count(radio_catalog_store_t *store,
 {
     if (store == nullptr)
         return 0U;
+    static const radio_catalog_query_t empty_query = {};
+    if (query == nullptr)
+        query = &empty_query;
+
+    // The database as of now: changes made here, and commits by any other
+    // connection to the same file.
     sqlite3_stmt *statement = nullptr;
-    if (!prepare(store, "SELECT count(*)" STATION_FILTER, &statement))
+    int64_t version = -1;
+    if (prepare(store, "PRAGMA data_version", &statement) && sqlite3_step(statement) == SQLITE_ROW)
+        version = sqlite3_column_int64(statement, 0);
+    sqlite3_finalize(statement);
+    statement = nullptr;
+    const int changes = sqlite3_total_changes(database(store));
+    if (store->count_valid && version >= 0 && store->count_version == version &&
+        store->count_changes == changes && store->count_favorites == favorites_only &&
+        same_query(&store->count_query, query))
+    {
+        store->error = SQLITE_OK;
+        return store->count_value;
+    }
+
+    // Without filters the count needs no row: the narrowest index answers
+    // it. The filtered form reads every station, and on the console that is
+    // most of a second.
+    const bool filtered = query->name[0] != '\0' || query->country_code[0] != '\0' ||
+                          query->tag[0] != '\0' || query->language[0] != '\0' ||
+                          query->bitrate_min != 0U;
+    const char *sql = "SELECT count(*)" STATION_FILTER;
+    if (!filtered)
+        sql = favorites_only ? "SELECT count(*) FROM favorites f JOIN stations s ON s.uuid=f.uuid"
+                             : "SELECT count(*) FROM stations";
+    if (!prepare(store, sql, &statement))
         return 0U;
-    if (!bind_query(store, statement, query, favorites_only))
+    if (filtered && !bind_query(store, statement, query, favorites_only))
     {
         sqlite3_finalize(statement);
         return 0U;
@@ -459,6 +502,12 @@ size_t radio_catalog_store_query_count(radio_catalog_store_t *store,
     else
         store->error = result;
     sqlite3_finalize(statement);
+    store->count_valid = result == SQLITE_ROW && version >= 0;
+    store->count_favorites = favorites_only;
+    store->count_query = *query;
+    store->count_changes = changes;
+    store->count_version = version;
+    store->count_value = count;
     return count;
 }
 

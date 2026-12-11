@@ -337,6 +337,8 @@ for asset in icon0.png pic0.dds pic1.dds snd0.at9; do
     [[ -f $root/sce_sys/$asset ]] && cp "$root/sce_sys/$asset" "$app/sce_sys/$asset"
 done
 [[ ! -d $root/assets ]] || cp -a "$root/assets" "$app/assets"
+# The icon for the header: a packaged install cannot read its own sce_sys.
+python3 "$root/tools/app-icon.py" "$root/sce_sys/icon0.png" "$app/assets/app-icon.rgba"
 # The interface's baked fonts come with the kit.
 mkdir -p "$app/assets/fonts"
 cp -a "$ui_kit/assets/fonts/." "$app/assets/fonts/"
