@@ -142,6 +142,13 @@ constexpr Step kTour[] = {
     {1, hui::Action::west, kStill, nullptr},
     {14, hui::Action::west, kStill, nullptr},
     {90, kNone, kStill, "world-9-close"},
+    // Back to the whole world, then Morning now (R3) and L2 / R2 in it.
+    {1, hui::Action::west, kStill, nullptr},
+    {60, kNone, kStill, "world-10-day-night"},
+    {1, hui::Action::r3, kStill, nullptr},
+    {90, kNone, kStill, "world-11-morning"},
+    {1, hui::Action::jump_next, kStill, nullptr},
+    {70, kNone, kStill, "world-12-morning-next"},
     // Now Playing: live rewind.
     {1, hui::Action::touch, kStill, nullptr},
     {120, kNone, kStill, "player-1-live"},

@@ -40,6 +40,9 @@ The picture shows ProsperoRadio running on a PlayStation 5 with a station on air
 - Follow what plays: songs the stations name in their stream appear on Now
   Playing, are kept in a Song history grouped by when you heard them, and can
   be liked (R3 or Triangle) and played again from there.
+- See day and night on the World map: the night side is shaded where the sun
+  really is, and Morning now (R3) lights the countries where the sun rose in
+  the last few hours, so L2 / R2 tour the stations starting their day.
 
 ## Project foundations
 

@@ -84,7 +84,7 @@ test-unit: $(HOST_UNIT_TEST)
 	@printf '%s\n' '==> [test-unit] Running host-native GoogleTest application tests'
 	@$(HOST_UNIT_TEST) $(GTEST_ARGS)
 
-$(HOST_UNIT_TEST): tests/test_radio_text.cpp tests/test_import_stubs.cpp src/radio_text.cpp src/radio_text.hpp tests/test_radio_timeshift.cpp src/radio_timeshift.cpp src/radio_timeshift.hpp tests/test_radio_history.cpp src/radio_history.cpp src/radio_history.hpp tooling/native/elf_object.cpp tooling/native/elf_object.hpp tools/setup-test-dependencies.sh | test-deps
+$(HOST_UNIT_TEST): tests/test_radio_text.cpp tests/test_import_stubs.cpp src/radio_text.cpp src/radio_text.hpp tests/test_radio_timeshift.cpp src/radio_timeshift.cpp src/radio_timeshift.hpp tests/test_radio_history.cpp src/radio_history.cpp src/radio_history.hpp tests/test_radio_sun.cpp src/radio_sun.cpp src/radio_sun.hpp tooling/native/elf_object.cpp tooling/native/elf_object.hpp tools/setup-test-dependencies.sh | test-deps
 	@printf '%s\n' '==> [test-unit] Compiling the host-native GoogleTest binary'
 	@mkdir -p -- $(@D)
 	@gtest=$$(bash tools/setup-test-dependencies.sh); \
@@ -94,19 +94,20 @@ $(HOST_UNIT_TEST): tests/test_radio_text.cpp tests/test_import_stubs.cpp src/rad
 		$(CCACHE) $(HOST_CXX) -std=c++20 -O2 -pthread \
 			-isystem "$$gtest/googletest/include" -I"$$gtest/googletest" \
 			-c "$$gtest/googletest/src/gtest_main.cc" -o $(@D)/gtest-main.o & \
-		for source in tests/test_radio_text.cpp tests/test_import_stubs.cpp src/radio_text.cpp tooling/native/elf_object.cpp tests/test_radio_timeshift.cpp src/radio_timeshift.cpp tests/test_radio_history.cpp src/radio_history.cpp; do \
+		for source in tests/test_radio_text.cpp tests/test_import_stubs.cpp src/radio_text.cpp tooling/native/elf_object.cpp tests/test_radio_timeshift.cpp src/radio_timeshift.cpp tests/test_radio_history.cpp src/radio_history.cpp; tests/test_radio_sun.cpp src/radio_sun.cpp; do \
 			$(CCACHE) $(HOST_CXX) $(HOST_TEST_CXXFLAGS) -pthread -Isrc -Itooling/native \
 				-isystem "$$gtest/googletest/include" \
 				-c "$$source" -o "$(@D)/$$(basename "$${source%.*}").o" & \
 		done; \
 		wait || exit 1; \
-		for object in gtest-all gtest-main test_radio_text test_import_stubs radio_text elf_object test_radio_timeshift radio_timeshift test_radio_history radio_history; do \
+		for object in gtest-all gtest-main test_radio_text test_import_stubs radio_text elf_object test_radio_timeshift radio_timeshift test_radio_history radio_history; test_radio_sun radio_sun; do \
 			test -s "$(@D)/$$object.o" || { echo "unit test compile failed: $$object" >&2; exit 1; }; \
 		done; \
 		$(HOST_CXX) $(HOST_TEST_CXXFLAGS) -pthread \
 			$(@D)/test_radio_text.o $(@D)/test_import_stubs.o $(@D)/radio_text.o $(@D)/elf_object.o \
 			$(@D)/test_radio_timeshift.o $(@D)/radio_timeshift.o \
 			$(@D)/test_radio_history.o $(@D)/radio_history.o \
+			$(@D)/test_radio_sun.o $(@D)/radio_sun.o \
 			$(@D)/gtest-all.o $(@D)/gtest-main.o \
 			$(HOST_TEST_LDFLAGS) -o $@
 
