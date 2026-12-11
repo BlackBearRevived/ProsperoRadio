@@ -326,11 +326,12 @@ cp "$root/build/lapy-owned-helper/Lapy-MIT.txt" "$app/licenses/Lapy-MIT.txt"
 # The self-update helper (third_party/self_update_helper, the boilerplate's)
 # is an ordinary payload: the app sends it to the payload loader when the
 # listener accepts an update.
+# It unpacks with miniz, fetched from deps.json.
+python3 "$root/tools/deps.py" fetch miniz >/dev/null
 make -s -j"$jobs" -C "$root/third_party/self_update_helper" PS5_PAYLOAD_SDK="$sdk_root" \
     CCACHE="${compiler_cache[*]:-}" OUTPUT="$build/self-update/self-updater.elf"
 python3 "$root/tools/validate-loader-elf.py" "$build/self-update/self-updater.elf"
 cp "$build/self-update/self-updater.elf" "$app/self-updater.elf"
-python3 "$root/tools/deps.py" fetch miniz >/dev/null
 cp "$root/third_party/miniz/LICENSE" "$app/licenses/miniz-MIT.txt"
 for asset in icon0.png pic0.dds pic1.dds snd0.at9; do
     [[ -f $root/sce_sys/$asset ]] && cp "$root/sce_sys/$asset" "$app/sce_sys/$asset"

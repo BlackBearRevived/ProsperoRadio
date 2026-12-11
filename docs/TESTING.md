@@ -104,3 +104,13 @@ example 1.000.012. GitHub Actions repeats the same host gates and publishes
 the verified app-folder ZIP and its SHA-256 checksum. A pull request's run
 also packages an installable build of it
 ([Pull-request builds](PULL_REQUEST_BUILDS.md)).
+
+## The interface on a PC
+
+`make preview` builds the interface (`src/app` and the staged kit) for this PC
+against the stand-in service in `host/fake_service.cpp`, plays the tour in
+`host/preview_main.cpp` and writes what it shows to `build/preview/*.png`.
+`RADIO_REEL=1 make preview` also writes an animated `tour.webp`. The stations
+it shows are made up. It needs Mesa's EGL (`libegl-dev`, `libgl1-mesa-dri`)
+and Python's Pillow. Nothing about the sound, the network or the console is
+exercised: it is for looking at screens, such as the World map.

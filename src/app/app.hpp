@@ -11,6 +11,7 @@
 #include "app/now_playing_screen.hpp"
 #include "app/search_screen.hpp"
 #include "app/session.hpp"
+#include "app/world_screen.hpp"
 #include "ui/components/banner.hpp"
 #include "ui/components/dialog.hpp"
 #include "ui/components/loading_screen.hpp"
@@ -59,6 +60,11 @@ class App
     {
         return tabs_.active() == static_cast<int>(View::favorites);
     }
+    // World: the map.
+    bool mapping() const
+    {
+        return tabs_.active() == static_cast<int>(View::world);
+    }
     void show_tab(int index, bool glide);
     void tab_changed();
     void open_player(ui::Feedback &feedback);
@@ -77,6 +83,7 @@ class App
     HomeScreen home_;
     LetterScreen letters_;
     SearchScreen search_;
+    WorldScreen world_;
     NowPlayingScreen player_;
     ui::TabBar tabs_;
     ui::Menu menu_;

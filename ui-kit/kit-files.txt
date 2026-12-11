@@ -61,6 +61,7 @@ ui/components/component.cpp
 ui/components/component.hpp
 ui/components/counter.cpp
 ui/components/counter.hpp
+ui/components/country_geometry.inc
 ui/components/dialog.cpp
 ui/components/dialog.hpp
 ui/components/focus_frame.hpp

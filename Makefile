@@ -61,7 +61,7 @@ PACBREW_PACKAGES += libcurl
 
 HOST_UNIT_TEST := build/tests/radio_text_tests
 
-.PHONY: all app build init doctor test test-deps test-unit test-integration libc deps deps-all deps-verify deps-outdated deps-update deps-bundle pacbrew pacbrew-list assets-check format format-check tidy lint check deploy undeploy clean distclean help
+.PHONY: preview all app build init doctor test test-deps test-unit test-integration libc deps deps-all deps-verify deps-outdated deps-update deps-bundle pacbrew pacbrew-list assets-check format format-check tidy lint check deploy undeploy clean distclean help
 
 all: app
 build: app
@@ -167,6 +167,11 @@ app: $(RUNTIME) opengl
 	@printf '%s\n' '==> [app] Compiling, linking, signing, and assembling the app folder'
 	@bash tools/build.sh Folder
 
+# The interface on this PC against made-up stations: PNGs in build/preview
+# (RADIO_REEL=1 adds an animated tour.webp). Needs Mesa's EGL and Pillow.
+preview:
+	@bash tools/host-preview.sh
+
 deploy:
 	@printf '%s\n' '==> [deploy] Building and publishing the app folder over FTP'
 	@bash tools/deploy.sh
@@ -226,6 +231,7 @@ help:
 	  'make tidy            Run the shared Clang static-analysis policy' \
 	  'make lint            Run format, tidy, metadata, and shell checks' \
 	  'make check           Run lint and build the skeleton app' \
+	  'make preview         Render the interface on this PC to PNG (build/preview)' \
 	  'make deploy PS5_HOST=<address>  Build and FTP-deploy the app folder' \
 	  'make undeploy PS5_HOST=<address>  Remove this title from /data/homebrew' \
 	  'Build variables:     APP_DEFINITIONS, APP_CXXFLAGS, APP_INCLUDE_PATHS, APP_STATIC_ARCHIVES, APP_IMPORT_STUBS, APP_RUNTIME_MODULES' \

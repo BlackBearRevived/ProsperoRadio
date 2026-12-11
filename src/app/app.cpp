@@ -40,8 +40,8 @@ constexpr const char *kCredits =
 } // namespace
 
 App::App(const ui::Fonts &fonts, std::uint32_t glass_texture, std::string version)
-    : session_(fonts), home_(session_), letters_(session_), search_(session_), player_(session_),
-      room_(session_, version), update_(session_), glass_texture_(glass_texture),
+    : session_(fonts), home_(session_), letters_(session_), search_(session_), world_(session_),
+      player_(session_), room_(session_, version), update_(session_), glass_texture_(glass_texture),
       version_(std::move(version))
 {
     const ui::Theme &theme = session_.theme;
@@ -54,8 +54,9 @@ App::App(const ui::Fonts &fonts, std::uint32_t glass_texture, std::string versio
     tabs_.style.track = false;
     tabs_.style.focus_ring = false;
     tabs_.style.on_page = true;
-    tabs_.set_tabs({{"Popular"}, {"Trending"}, {"Top rated"}, {"Favorites"}, {"Discover"}});
-    tabs_.set_bounds({486.0f, kHeaderY - 28.0f, 760.0f, 56.0f});
+    tabs_.set_tabs(
+        {{"Popular"}, {"Trending"}, {"Top rated"}, {"Favorites"}, {"Discover"}, {"World"}});
+    tabs_.set_bounds({476.0f, kHeaderY - 28.0f, 890.0f, 56.0f});
     tabs_.set_focused(false);
     radio_update_check_start(version_.c_str());
     tabs_.set_active(0, true);
@@ -126,6 +127,12 @@ void App::tab_changed()
     {
         session_.browse.set_spec(search_.spec());
         search_.enter();
+        return;
+    }
+    if (mapping())
+    {
+        // The map keeps its own lists, one country at a time.
+        world_.enter();
         return;
     }
     ListSpec spec;
@@ -251,6 +258,16 @@ void App::handle_browse(const InputFrame &input, ui::Feedback &feedback)
                 tab_changed();
             return;
         }
+        // The map has its own use for Triangle and Circle; what it leaves
+        // falls through to the app's.
+        if (mapping())
+        {
+            const WorldScreen::Result result = world_.handle(input, feedback);
+            if (result == WorldScreen::Result::open_player)
+                open_player(feedback);
+            if (result != WorldScreen::Result::pass)
+                return;
+        }
         if (input.is_pressed(Action::north) && !discovering())
         {
             feedback.play(audio::Cue::tab);
@@ -309,6 +326,8 @@ void App::follow_station(float dt)
         station = &session_.playing;
     else if (discovering())
         station = search_.focused();
+    else if (mapping())
+        station = world_.focused();
     else
         station = home_.focused();
     if (station != nullptr)
@@ -334,6 +353,7 @@ void App::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     {
         seen_revision_ = session_.revision;
         search_.facets_changed();
+        world_.facets_changed();
     }
 
     // ---- states that announce themselves ----
@@ -422,6 +442,8 @@ void App::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     tabs_.update(dt);
     if (discovering())
         search_.update(dt);
+    else if (mapping())
+        world_.update(dt);
     else if (lettered())
         letters_.update(dt);
     else
@@ -519,7 +541,7 @@ void App::draw_header(ui::Canvas &canvas) const
     tabs_.draw(canvas);
     const ui::GlyphStyle glyphs = ui::GlyphStyle::dark();
     const Rect first = tabs_.tab_rect(fonts, 0);
-    const Rect last = tabs_.tab_rect(fonts, static_cast<int>(View::discover));
+    const Rect last = tabs_.tab_rect(fonts, static_cast<int>(View::world));
     const float l1 = ui::button_width(ui::Button::l1, 34.0f);
     ui::draw_button(list, fonts, glyphs, ui::Button::l1, first.x - l1 - 20.0f, kHeaderY, 34.0f);
     ui::draw_button(list, fonts, glyphs, ui::Button::r1, last.x + last.w + 20.0f, kHeaderY, 34.0f);
@@ -591,6 +613,7 @@ void App::draw_bottom_bar(ui::Canvas &canvas) const
 
     ui::Hint hints[6];
     const int count = discovering() ? search_.hints(hints, 6)
+                      : mapping()   ? world_.hints(hints, 6)
                       : lettered()  ? letters_.hints(hints, 6)
                                     : home_.hints(hints, 6);
     ui::HintLayout layout;
@@ -626,6 +649,8 @@ void App::draw(Frame &frame) const
         draw_header(canvas);
         if (discovering())
             search_.draw(canvas);
+        else if (mapping())
+            world_.draw(canvas);
         else if (lettered())
             letters_.draw(canvas);
         else
