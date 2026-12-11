@@ -19,6 +19,7 @@ enum class View : std::uint8_t
     voted,
     favorites,
     discover,
+    world, // the map (app/world_screen.hpp); its lists are Discover by country
     count,
 };
 
