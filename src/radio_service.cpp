@@ -22,6 +22,7 @@
 #include "radio_catalog_store.hpp"
 #include "radio_playlist.hpp"
 #include "radio_storage.hpp"
+#include "radio_timeshift.hpp"
 #include "radio_ts_aac.hpp"
 #include "vorbis_decoder.hpp"
 
@@ -1661,6 +1662,98 @@ static void playback_request_clear(int request)
     SDL_UnlockMutex(g_request_mutex);
 }
 
+/*
+ * Live rewind. The audio thread writes every block the station sends into a
+ * ring and plays from a cursor in it: on the live edge as a rule, behind it
+ * after a pause or a rewind. The ring lives in its own mapping, outside the
+ * app heap, and is sized when a station starts.
+ */
+extern "C" void *mmap(void *address, size_t length, int protection, int flags, int descriptor,
+                      long offset);
+extern "C" int munmap(void *address, size_t length);
+
+#define SHIFT_MAP_PROTECTION 3 /* read and write */
+#define SHIFT_MAP_FLAGS 0x1002 /* private, anonymous */
+#define SHIFT_DEFAULT_MINUTES 10U
+#define SHIFT_MAX_MINUTES 30U
+
+static radio::Timeshift g_shift;
+static SDL_mutex *g_shift_mutex;
+static int16_t *g_shift_storage;
+static size_t g_shift_mapped;
+static unsigned g_shift_minutes = SHIFT_DEFAULT_MINUTES;
+static bool g_shift_paused;
+static radio_clip_state_t g_clip_state = RADIO_CLIP_IDLE;
+static unsigned g_clip_serial;
+static char g_clip_path[160];
+static SDL_atomic_t g_clip_running;
+
+static void *map_pages(size_t bytes, size_t *mapped)
+{
+    *mapped = (bytes + 0x3fffU) & ~(size_t)0x3fffU;
+    void *pages = mmap(nullptr, *mapped, SHIFT_MAP_PROTECTION, SHIFT_MAP_FLAGS, -1, 0);
+    if (pages == (void *)-1)
+    {
+        *mapped = 0;
+        return nullptr;
+    }
+    return pages;
+}
+
+/* A new station: an empty ring, of the size asked for. */
+static void timeshift_start(void)
+{
+    if (g_shift_mutex == nullptr)
+        return;
+    SDL_LockMutex(g_shift_mutex);
+    const size_t frames = (size_t)g_shift_minutes * 60U * AUDIO_OUT_RATE;
+    if (g_shift.capacity() != frames)
+    {
+        if (g_shift_storage != nullptr)
+            munmap(g_shift_storage, g_shift_mapped);
+        g_shift_storage =
+            static_cast<int16_t *>(map_pages(frames * 2U * sizeof(int16_t), &g_shift_mapped));
+        if (g_shift_storage == nullptr)
+            fprintf(stderr, "[ProsperoRadio][rewind] no memory for %u minutes\n", g_shift_minutes);
+        g_shift.attach(g_shift_storage, frames);
+    }
+    g_shift.reset();
+    g_shift_paused = false;
+    SDL_UnlockMutex(g_shift_mutex);
+}
+
+static bool timeshift_shifted(void)
+{
+    SDL_LockMutex(g_shift_mutex);
+    const bool shifted = g_shift_paused || !g_shift.live();
+    SDL_UnlockMutex(g_shift_mutex);
+    return shifted;
+}
+
+/* One block for the speakers: the live block goes into the ring (when there
+ * is one) and what plays comes from the cursor, or silence while paused. */
+static void timeshift_step(const int16_t *live, int16_t *out)
+{
+    SDL_LockMutex(g_shift_mutex);
+    if (g_shift.capacity() == 0U)
+    {
+        if (live != nullptr && !g_shift_paused)
+            memcpy(out, live, AUDIO_OUT_GRAIN * 2U * sizeof(int16_t));
+        else
+            memset(out, 0, AUDIO_OUT_GRAIN * 2U * sizeof(int16_t));
+        SDL_UnlockMutex(g_shift_mutex);
+        return;
+    }
+    if (live != nullptr)
+        g_shift.write(live, AUDIO_OUT_GRAIN);
+    size_t got = 0;
+    if (!g_shift_paused)
+        got = g_shift.read(out, AUDIO_OUT_GRAIN);
+    SDL_UnlockMutex(g_shift_mutex);
+    if (got < AUDIO_OUT_GRAIN)
+        memset(out + got * 2U, 0, (AUDIO_OUT_GRAIN - got) * 2U * sizeof(int16_t));
+}
+
 static size_t sink_ready_target(bool started, bool played)
 {
     if (started)
@@ -1675,11 +1768,16 @@ static int sink_audio_thread(void *argument)
     bool started = false;
     bool played = false;
 
+    int16_t live[AUDIO_OUT_GRAIN * 2U];
+
     for (;;)
     {
+        // Behind the live edge or paused, the ring has something to play
+        // (or silence to keep time with) even while the network waits.
+        const bool shifted = timeshift_shifted();
         SDL_LockMutex(sink->mutex);
-        if (started && sink->queue.count == 0U && !sink->input_finished && !sink->cancel &&
-            !SDL_AtomicGet(&g_stop_playback))
+        if (!shifted && started && sink->queue.count == 0U && !sink->input_finished &&
+            !sink->cancel && !SDL_AtomicGet(&g_stop_playback))
         {
             started = false;
             SDL_UnlockMutex(sink->mutex);
@@ -1691,23 +1789,29 @@ static int sink_audio_thread(void *argument)
         }
 
         const size_t target = sink_ready_target(started, played);
-        while (!sink->cancel && !SDL_AtomicGet(&g_stop_playback) && sink->output_result >= 0 &&
-               !sink->input_finished && !pcm_queue_ready(&sink->queue, target, false))
+        while (!shifted && !sink->cancel && !SDL_AtomicGet(&g_stop_playback) &&
+               sink->output_result >= 0 && !sink->input_finished &&
+               !pcm_queue_ready(&sink->queue, target, false))
         {
             SDL_CondWaitTimeout(sink->can_read, sink->mutex, AUDIO_WAIT_MS);
         }
         if (sink->cancel || SDL_AtomicGet(&g_stop_playback) || sink->output_result < 0 ||
-            sink->queue.count == 0U)
+            (sink->queue.count == 0U && (!shifted || sink->input_finished)))
         {
             SDL_UnlockMutex(sink->mutex);
             break;
         }
 
-        size_t index = 0;
-        pcm_queue_pop(&sink->queue, &index);
-        memcpy(block, sink->queue_blocks + index * AUDIO_OUT_GRAIN * 2U, sizeof(block));
-        SDL_CondSignal(sink->can_write);
+        const bool have_live = sink->queue.count != 0U;
+        if (have_live)
+        {
+            size_t index = 0;
+            pcm_queue_pop(&sink->queue, &index);
+            memcpy(live, sink->queue_blocks + index * AUDIO_OUT_GRAIN * 2U, sizeof(live));
+            SDL_CondSignal(sink->can_write);
+        }
         SDL_UnlockMutex(sink->mutex);
+        timeshift_step(have_live ? live : nullptr, block);
 
         radio_audio_process(block, AUDIO_OUT_GRAIN);
         radio_levels_feed(block, AUDIO_OUT_GRAIN);
@@ -3018,7 +3122,9 @@ bool radio_service_init(void)
     g_state_mutex = SDL_CreateMutex();
     g_request_mutex = SDL_CreateMutex();
     g_store_mutex = SDL_CreateMutex();
-    if (g_state_mutex == nullptr || g_request_mutex == nullptr || g_store_mutex == nullptr)
+    g_shift_mutex = SDL_CreateMutex();
+    if (g_state_mutex == nullptr || g_request_mutex == nullptr || g_store_mutex == nullptr ||
+        g_shift_mutex == nullptr)
     {
         if (g_store_mutex != nullptr)
             SDL_DestroyMutex(g_store_mutex);
@@ -3084,7 +3190,8 @@ void radio_service_shutdown(void)
         return;
     SDL_AtomicSet(&g_shutting_down, 1);
     radio_service_stop();
-    while (SDL_AtomicGet(&g_refresh_running) || SDL_AtomicGet(&g_playback_running))
+    while (SDL_AtomicGet(&g_refresh_running) || SDL_AtomicGet(&g_playback_running) ||
+           SDL_AtomicGet(&g_clip_running))
     {
         SDL_Delay(10);
     }
@@ -3381,6 +3488,7 @@ void radio_service_play(unsigned station_index)
     g_status.channels = 0;
     g_status.error_code = 0;
     SDL_UnlockMutex(g_state_mutex);
+    timeshift_start();
 
     SDL_AtomicSet(&g_stop_playback, 0);
     SDL_AtomicSet(&g_playback_running, 1);
@@ -3473,4 +3581,168 @@ bool radio_service_letter_starts(const radio_catalog_query_t *query, radio_catal
                 radio_catalog_store_error(&g_catalog_store));
     SDL_UnlockMutex(g_store_mutex);
     return ok;
+}
+
+// ---- live rewind -----------------------------------------------------------
+
+void radio_service_get_timeshift(radio_timeshift_status_t *out_status)
+{
+    if (out_status == nullptr)
+        return;
+    memset(out_status, 0, sizeof(*out_status));
+    if (g_shift_mutex == nullptr)
+        return;
+    SDL_LockMutex(g_shift_mutex);
+    const float rate = (float)AUDIO_OUT_RATE;
+    out_status->capacity_seconds = (float)g_shift.capacity() / rate;
+    out_status->stored_seconds = (float)g_shift.stored() / rate;
+    out_status->behind_seconds = (float)g_shift.behind() / rate;
+    out_status->paused = g_shift_paused;
+    out_status->clip_state = g_clip_state;
+    out_status->clip_serial = g_clip_serial;
+    SDL_strlcpy(out_status->clip_path, g_clip_path, sizeof(out_status->clip_path));
+    SDL_UnlockMutex(g_shift_mutex);
+}
+
+void radio_service_set_timeshift_minutes(unsigned minutes)
+{
+    if (g_shift_mutex == nullptr)
+        return;
+    SDL_LockMutex(g_shift_mutex);
+    g_shift_minutes =
+        minutes < 1U ? 1U : (minutes > SHIFT_MAX_MINUTES ? SHIFT_MAX_MINUTES : minutes);
+    SDL_UnlockMutex(g_shift_mutex);
+}
+
+void radio_service_timeshift_pause(bool paused)
+{
+    if (g_shift_mutex == nullptr)
+        return;
+    SDL_LockMutex(g_shift_mutex);
+    g_shift_paused = paused && g_shift.capacity() != 0U;
+    SDL_UnlockMutex(g_shift_mutex);
+}
+
+void radio_service_timeshift_seek(float seconds)
+{
+    if (g_shift_mutex == nullptr)
+        return;
+    SDL_LockMutex(g_shift_mutex);
+    g_shift.seek((long long)(seconds * (float)AUDIO_OUT_RATE));
+    SDL_UnlockMutex(g_shift_mutex);
+}
+
+void radio_service_timeshift_go_live(void)
+{
+    if (g_shift_mutex == nullptr)
+        return;
+    SDL_LockMutex(g_shift_mutex);
+    g_shift.go_live();
+    g_shift_paused = false;
+    SDL_UnlockMutex(g_shift_mutex);
+}
+
+struct clip_job_t
+{
+    int16_t *frames;
+    size_t count;
+    size_t mapped;
+    char path[160];
+};
+
+static void *clip_thread(void *argument)
+{
+    auto *job = static_cast<clip_job_t *>(argument);
+    uint8_t header[44];
+    radio::wav_header(header, (uint32_t)job->count, AUDIO_OUT_RATE, 2U);
+    char partial[176];
+    snprintf(partial, sizeof(partial), "%s.part", job->path);
+    FILE *file = fopen(partial, "wb");
+    bool ok = file != nullptr && fwrite(header, 1, sizeof(header), file) == sizeof(header) &&
+              fwrite(job->frames, 2U * sizeof(int16_t), job->count, file) == job->count;
+    if (file != nullptr)
+        ok = fclose(file) == 0 && ok;
+    ok = ok && rename(partial, job->path) == 0;
+    if (!ok)
+        remove(partial);
+    fprintf(stderr, "[ProsperoRadio][rewind] clip %s: %s\n", ok ? "saved" : "failed", job->path);
+    munmap(job->frames, job->mapped);
+    SDL_LockMutex(g_shift_mutex);
+    g_clip_state = ok ? RADIO_CLIP_SAVED : RADIO_CLIP_FAILED;
+    ++g_clip_serial;
+    if (ok)
+        SDL_strlcpy(g_clip_path, job->path, sizeof(g_clip_path));
+    SDL_UnlockMutex(g_shift_mutex);
+    free(job);
+    SDL_AtomicSet(&g_clip_running, 0);
+    return nullptr;
+}
+
+/* "2026-12-11 04.05.33 Radio Name.wav": what a file name may hold. */
+static void clip_name(char *out, size_t size, const char *station)
+{
+    const time_t now = time(nullptr);
+    struct tm when;
+    gmtime_r(&now, &when);
+    char name[64];
+    size_t length = 0;
+    for (const char *at = station; *at != '\0' && length + 1U < sizeof(name); ++at)
+    {
+        const unsigned char c = (unsigned char)*at;
+        const bool plain = c >= 0x80U || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+                           (c >= 'A' && c <= 'Z') || c == ' ' || c == '-' || c == '_' || c == '.';
+        name[length++] = plain ? (char)c : '_';
+    }
+    name[length] = '\0';
+    snprintf(out, size, "%s/%04d-%02d-%02d %02d.%02d.%02d %s.wav",
+             radio_storage_folder(RADIO_FOLDER_CLIPS), when.tm_year + 1900, when.tm_mon + 1,
+             when.tm_mday, when.tm_hour, when.tm_min, when.tm_sec,
+             name[0] != '\0' ? name : "Station");
+}
+
+bool radio_service_save_clip(float seconds)
+{
+    if (g_shift_mutex == nullptr || seconds <= 0.0f || SDL_AtomicGet(&g_clip_running))
+        return false;
+    radio_station_t station;
+    const bool have_station = radio_service_get_playing_station(&station);
+    auto *job = static_cast<clip_job_t *>(calloc(1, sizeof(clip_job_t)));
+    if (job == nullptr)
+        return false;
+    const size_t wanted = (size_t)(seconds * (float)AUDIO_OUT_RATE);
+    job->frames = static_cast<int16_t *>(map_pages(wanted * 2U * sizeof(int16_t), &job->mapped));
+    if (job->frames == nullptr)
+    {
+        free(job);
+        return false;
+    }
+    // What was heard last: the frames that end at the cursor.
+    SDL_LockMutex(g_shift_mutex);
+    job->count = g_shift.copy(g_shift.behind(), wanted, job->frames);
+    SDL_UnlockMutex(g_shift_mutex);
+    if (job->count < AUDIO_OUT_RATE)
+    {
+        munmap(job->frames, job->mapped);
+        free(job);
+        return false;
+    }
+    clip_name(job->path, sizeof(job->path), have_station ? station.name : "");
+    SDL_LockMutex(g_shift_mutex);
+    g_clip_state = RADIO_CLIP_SAVING;
+    SDL_UnlockMutex(g_shift_mutex);
+    SDL_AtomicSet(&g_clip_running, 1);
+    void *thread = nullptr;
+    if (scePthreadCreate(&thread, nullptr, clip_thread, job, "radio-clip") != 0)
+    {
+        SDL_AtomicSet(&g_clip_running, 0);
+        munmap(job->frames, job->mapped);
+        free(job);
+        SDL_LockMutex(g_shift_mutex);
+        g_clip_state = RADIO_CLIP_FAILED;
+        ++g_clip_serial;
+        SDL_UnlockMutex(g_shift_mutex);
+        return false;
+    }
+    scePthreadDetach(thread);
+    return true;
 }

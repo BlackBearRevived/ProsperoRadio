@@ -16,9 +16,10 @@ namespace radio
 
 // A place to sit while listening. It follows the kit's "Now Playing" design
 // (breathing artwork, a spectrum, a transport row, a glass list) with what a
-// live stream changes: there is nothing to scrub, so the line under the
-// spectrum counts the time on air, and "previous" and "next" turn the dial
-// through the list the station was started from.
+// live stream changes. The station's last minutes are kept as it plays, so
+// the line under the spectrum is the stretch that can be replayed, with the
+// live edge at its end: the transport pauses, goes back 15 seconds and on
+// again, and L2 / R2 turn the dial through the list the station came from.
 class NowPlayingScreen
 {
   public:
@@ -40,9 +41,9 @@ class NowPlayingScreen
     enum Control : int
     {
         kFavorite,
-        kPrevious,
-        kMain, // stop while a station plays, play when it does not
-        kNext,
+        kBack,    // 15 seconds back
+        kMain,    // pause while a station plays, play when it does not
+        kForward, // 15 seconds on, toward live
         kList,
         kControls,
     };
@@ -69,6 +70,8 @@ class NowPlayingScreen
     void activate(int control, ui::Feedback &feedback);
     void turn(int direction, ui::Feedback &feedback);
     void favorite(ui::Feedback &feedback);
+    void seek(float seconds, ui::Feedback &feedback);
+    void save_clip(ui::Feedback &feedback);
     void refuse(ui::Feedback &feedback, float direction);
     void rebuild_list();
     const char *state_word() const;
@@ -117,6 +120,13 @@ class NowPlayingScreen
     ui::Pulse nudge_;
     float nudge_direction_ = 0.0f;
     ui::Pulse star_;
+    // Holding L1 or R1 keeps moving, faster the longer it is held.
+    float hold_ = 0.0f;
+    float frame_dt_ = 1.0f / 60.0f;
+    float hold_step_ = 0.0f;
+    ui::Pulse seeked_;
+    float seeked_by_ = 0.0f;
+    tween::Spring cursor_; // where the knob sits on the line, 0..1
 };
 
 } // namespace radio

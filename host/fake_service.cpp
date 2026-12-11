@@ -159,6 +159,13 @@ struct State
     radio_playback_state_t playback = RADIO_PLAYBACK_STOPPED;
     std::vector<std::string> favorites;
     float time = 0.0f;
+    // Live rewind, simulated: the ring fills twenty times faster than real
+    // time, so a short tour shows minutes of it.
+    float shift_capacity = 600.0f;
+    float shift_stored = 0.0f;
+    float shift_behind = 0.0f;
+    bool shift_paused = false;
+    unsigned clip_serial = 0;
 } g;
 
 unsigned catalogue_size()
@@ -313,6 +320,56 @@ void radio_service_play(unsigned index)
     g.playing = g.window[index];
     g.has_playing = true;
     g.playback = RADIO_PLAYBACK_PLAYING;
+    g.shift_stored = 0.0f;
+    g.shift_behind = 0.0f;
+    g.shift_paused = false;
+}
+
+void radio_service_get_timeshift(radio_timeshift_status_t *out)
+{
+    *out = {};
+    if (g.playback == RADIO_PLAYBACK_PLAYING)
+    {
+        const float step = 20.0f / 60.0f;
+        g.shift_stored = std::min(g.shift_capacity, g.shift_stored + step);
+        if (g.shift_paused)
+            g.shift_behind = std::min(g.shift_stored, g.shift_behind + step);
+    }
+    out->capacity_seconds = g.shift_capacity;
+    out->stored_seconds = g.shift_stored;
+    out->behind_seconds = g.shift_behind;
+    out->paused = g.shift_paused;
+    out->clip_state = g.clip_serial != 0 ? RADIO_CLIP_SAVED : RADIO_CLIP_IDLE;
+    out->clip_serial = g.clip_serial;
+    std::snprintf(out->clip_path, sizeof(out->clip_path),
+                  "/data/prosperoradio/clips/2026-12-11 21.30.00 %s.wav", g.playing.name);
+}
+
+void radio_service_set_timeshift_minutes(unsigned minutes)
+{
+    g.shift_capacity = static_cast<float>(minutes) * 60.0f;
+}
+
+void radio_service_timeshift_pause(bool paused)
+{
+    g.shift_paused = paused;
+}
+
+void radio_service_timeshift_seek(float seconds)
+{
+    g.shift_behind = std::clamp(g.shift_behind - seconds, 0.0f, g.shift_stored);
+}
+
+void radio_service_timeshift_go_live(void)
+{
+    g.shift_behind = 0.0f;
+    g.shift_paused = false;
+}
+
+bool radio_service_save_clip(float)
+{
+    ++g.clip_serial;
+    return true;
 }
 
 void radio_service_stop(void)
@@ -332,7 +389,7 @@ void radio_audio_meter(float *left, float *right)
 // A made-up spectrum that moves like music: a kick on the beat, a wash above.
 bool radio_levels(float *bands, unsigned count)
 {
-    if (g.playback != RADIO_PLAYBACK_PLAYING)
+    if (g.playback != RADIO_PLAYBACK_PLAYING || g.shift_paused)
         return false;
     g.time += 1.0f / 60.0f;
     const float beat = std::pow(std::max(0.0f, std::sin(g.time * 3.9f)), 6.0f);

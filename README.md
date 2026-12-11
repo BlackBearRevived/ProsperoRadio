@@ -95,6 +95,10 @@ The picture shows ProsperoRadio running on a PlayStation 5 with a station on air
   CPU decoders.
 - Resolve bounded M3U/PLS indirection, strip ICY metadata, and support the
   audio-only AAC HLS subset.
+- Rewind live radio: the station's last 10, 20 or 30 minutes (Control Room)
+  stay in memory as it plays. Pause and pick up where you left off, go back or
+  on 15 seconds at a time (L1 / R1, held to scrub), and save the last 30
+  seconds you heard as a WAV clip (Triangle).
 
 App-specific codec limits and validation are documented in
 [Architecture](docs/ARCHITECTURE.md),
@@ -175,6 +179,7 @@ mounts it from). Everything it writes is in `/data/prosperoradio`:
 /data/prosperoradio/
 ├── config/     settings.txt, the favourites, the update check's sequence number
 ├── catalog/    the station catalogue (rebuilt by a refresh)
+├── clips/      clips saved from live rewind, as WAV
 └── logs/       prosperoradio.log and the previous session's
 ```
 

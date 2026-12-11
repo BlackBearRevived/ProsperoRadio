@@ -9,6 +9,7 @@
 //   catalog/   the station catalogue and its staging copy
 //   config/    favourites (and settings)
 //   logs/      prosperoradio.log and the previous session's
+//   (and one folder for each radio_folder_t)
 // and the app's own files are read from where the PS5 mounted it. Without it
 // (no resident Lapy service and no ELF loader on the console, or the request
 // failed) the sandbox paths stay:
@@ -27,6 +28,13 @@ enum radio_file_t
     RADIO_FILE_COUNT
 };
 
+// Folders of the app's own, each under the data folder.
+enum radio_folder_t
+{
+    RADIO_FOLDER_CLIPS, // saved clips of live rewind, as WAV
+    RADIO_FOLDER_COUNT
+};
+
 // Asks for filesystem access, settles every path, creates the folders, brings
 // over what an earlier version kept in the sandbox, and opens the log. Call it
 // once, first, while the process still has a single thread.
@@ -41,3 +49,5 @@ const char *radio_storage_app_dir(void);
 const char *radio_storage_data_dir(void);
 // The full path of one of the app's files.
 const char *radio_storage_file(radio_file_t file);
+// The full path of one of the app's folders, created by radio_storage_init.
+const char *radio_storage_folder(radio_folder_t folder);

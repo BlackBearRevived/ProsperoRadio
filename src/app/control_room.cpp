@@ -30,6 +30,7 @@ enum Row : int
     kTreble,
     kBalance,
     kMono,
+    kRewind,
     kResetSound,
     kReduce,
     kSounds,
@@ -179,6 +180,10 @@ void ControlRoom::show_category(int category)
         balance.description = "Moves the sound toward the left or the right speaker.";
         form_.add_toggle(kMono, "Mono", s.mono).description =
             "Both speakers play the same sound: for one speaker, or one ear.";
+        ui::FormRow &rewind = form_.add_slider(kRewind, "Live rewind",
+                                               static_cast<float>(s.rewind_minutes), 10, 30, 10);
+        rewind.unit = " min";
+        rewind.description = "How far back you can go on a live station. From the next station.";
         form_.add_action(kResetSound, "Restore the station's own sound").description =
             "Volume full, bass and treble flat, balance centred, stereo.";
         break;
@@ -224,6 +229,9 @@ void ControlRoom::apply(int row)
         break;
     case kMono:
         s.mono = form_.toggle_value(kMono);
+        break;
+    case kRewind:
+        s.rewind_minutes = static_cast<int>(form_.slider_value(kRewind));
         break;
     case kReduce:
         s.reduced_motion = form_.toggle_value(kReduce);
