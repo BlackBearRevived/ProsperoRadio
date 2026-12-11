@@ -85,7 +85,7 @@ The picture shows ProsperoRadio running on a PlayStation 5 with a station on air
 
 ## Features
 
-- Browse Popular, Trending, Top rated, Favorites, and Discover views.
+- Browse Popular, World, Top rated, Favorites, and Discover views.
 - Search live Radio Browser data by text, country, genre, language, and
   bitrate, with mirror failover and server-side paging.
 - Keep a large SQLite catalogue and favourites on `/data/prosperoradio`; a failed sync
