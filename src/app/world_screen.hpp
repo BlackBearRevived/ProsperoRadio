@@ -64,6 +64,7 @@ class WorldScreen
     Session &session_;
     WorldMap map_;
     Catalog stations_;
+    unsigned seen_revision_ = ~0U; // the catalogue the kept lists come from
     std::vector<unsigned> counts_; // stations a country, by atlas index
     std::vector<int> ranked_;      // the countries with stations, the most first
     unsigned total_ = 0;           // stations on the map

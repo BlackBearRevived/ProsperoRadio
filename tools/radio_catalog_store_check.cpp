@@ -54,7 +54,7 @@ int main(void)
     assert(sqlite3_prepare_v2((sqlite3 *)store.database,
         "PRAGMA cache_size", -1, &cache_size, nullptr) == SQLITE_OK);
     assert(sqlite3_step(cache_size) == SQLITE_ROW);
-    assert(sqlite3_column_int(cache_size, 0) == -32768);
+    assert(sqlite3_column_int(cache_size, 0) == -98304);
     sqlite3_finalize(cache_size);
     radio_station_t first = station("first", "First", 10U);
     radio_station_t second = station("second", "Second", 20U);
@@ -102,6 +102,29 @@ int main(void)
         loaded, 1U) == 1U);
     assert(strcmp(loaded[0].uuid, "first") == 0);
 
+    // One filter alone (the World map's lists): any case, through its index.
+    radio_catalog_query_t country = {};
+    strcpy(country.country_code, "de");
+    assert(radio_catalog_store_query_count(&store, &country, false) == 1U);
+    assert(radio_catalog_store_query_stations(
+        &store, &country, RADIO_CATALOG_ORDER_POPULAR, false, 0U,
+        loaded, 2U) == 1U);
+    assert(strcmp(loaded[0].uuid, "third") == 0);
+    // The kept count follows a change to the stations.
+    assert(radio_catalog_store_query_count(&store, nullptr, false) == 2U);
+    radio_station_t fourth = station("fourth", "Fourth", 5U);
+    assert(radio_catalog_store_upsert_station(&store, &fourth, 2U));
+    assert(radio_catalog_store_query_count(&store, nullptr, false) == 3U);
+    assert(radio_catalog_store_query_count(&store, nullptr, false) == 3U);
+    assert(radio_catalog_store_query_count(&store, &country, false) == 1U);
+    size_t gone = 0U;
+    assert(radio_catalog_store_prune_stations(&store, 3U, 1U, &gone) && gone == 1U);
+    assert(radio_catalog_store_query_count(&store, nullptr, false) == 2U);
+    assert(radio_catalog_store_upsert_station(&store, &first, 3U));
+    assert(radio_catalog_store_upsert_station(&store, &third, 3U));
+    assert(radio_catalog_store_prune_stations(&store, 3U, 128U, &gone));
+    assert(radio_catalog_store_query_count(&store, nullptr, false) == 2U);
+
     assert(radio_catalog_store_set_favorite(&store, "first", true));
     assert(radio_catalog_store_favorite_count(&store) == 1U);
     char favorites[2][40] = {{0}};
@@ -112,7 +135,12 @@ int main(void)
         &store, nullptr, RADIO_CATALOG_ORDER_POPULAR, true, 0U,
         loaded, 2U) == 1U);
     assert(strcmp(loaded[0].uuid, "first") == 0);
+    assert(radio_catalog_store_query_stations(
+        &store, nullptr, RADIO_CATALOG_ORDER_NAME, true, 0U,
+        loaded, 2U) == 1U);
+    assert(radio_catalog_store_query_count(&store, &country, true) == 0U);
     assert(radio_catalog_store_set_favorite(&store, "first", false));
+    assert(radio_catalog_store_query_count(&store, nullptr, true) == 0U);
     assert(radio_catalog_store_favorite_count(&store) == 0U);
     assert(radio_catalog_store_load_favorites(&store, favorites, 2U) == 0U);
 
