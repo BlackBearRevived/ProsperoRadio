@@ -5,6 +5,7 @@
 #include "radio_catalog_store.hpp"
 
 #include <assert.h>
+#include <limits.h>
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -101,6 +102,28 @@ int main(void)
         &store, nullptr, RADIO_CATALOG_ORDER_POPULAR, false, 1U,
         loaded, 1U) == 1U);
     assert(strcmp(loaded[0].uuid, "first") == 0);
+
+    // Letter starts are kept per list until the stations change.
+    unsigned starts[28];
+    assert(radio_catalog_store_letter_starts(&store, nullptr, RADIO_CATALOG_ORDER_POPULAR,
+                                             false, starts, 28U));
+    assert(starts[10] == 0U && starts[21] == 1U); // Jazz Berlin, then Updated
+    assert(radio_catalog_store_letter_starts(&store, nullptr, RADIO_CATALOG_ORDER_VOTED,
+                                             false, starts, 28U));
+    assert(starts[10] == 0U && starts[21] == 1U);
+    assert(radio_catalog_store_letter_starts(&store, nullptr, RADIO_CATALOG_ORDER_POPULAR,
+                                             false, starts, 28U));
+    assert(starts[10] == 0U && starts[21] == 1U);
+    strcpy(first.name, "Zed");
+    assert(radio_catalog_store_upsert_station(&store, &first, 2U));
+    assert(radio_catalog_store_letter_starts(&store, nullptr, RADIO_CATALOG_ORDER_POPULAR,
+                                             false, starts, 28U));
+    assert(starts[10] == 0U && starts[26] == 1U && starts[21] == UINT_MAX);
+    strcpy(first.name, "Updated");
+    assert(radio_catalog_store_upsert_station(&store, &first, 2U));
+    assert(radio_catalog_store_letter_starts(&store, nullptr, RADIO_CATALOG_ORDER_POPULAR,
+                                             false, starts, 28U));
+    assert(starts[21] == 1U && starts[26] == UINT_MAX);
 
     // One filter alone (the World map's lists): any case, through its index.
     radio_catalog_query_t country = {};

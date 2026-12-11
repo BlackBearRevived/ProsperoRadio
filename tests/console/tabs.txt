@@ -1,0 +1,33 @@
+# Tab changes, for the frame log: Popular, World, Top rated and back, three
+# times, then Favorites and Discover. Slow frames are written to the app log
+# with where their time went. A refresh may be running, as it often is.
+wait 15
+wait 3
+press r1
+wait 2
+press r1
+wait 2
+press l1
+wait 2
+press l1
+wait 2
+press r1
+wait 2
+press r1
+wait 2
+press l1
+wait 2
+press l1
+wait 2
+press r1
+wait 2
+press r1
+wait 2
+press r1
+wait 2
+press r1
+wait 2
+press l1 4
+wait 3
+status
+quit
