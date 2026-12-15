@@ -98,14 +98,21 @@ says which one; nothing is written. Review the result with `git diff`, build,
 test and commit `deps.json` and `THIRD_PARTY_NOTICES.md` together.
 
 Every Monday the "Dependency updates" workflow (`.github/workflows/deps-update.yml`)
-does the same in CI and opens one pull request per dependency that moved. A
-pull request whose patches no longer apply says so in its description.
+does the same in CI and gathers every dependency that moved into one pull
+request, on the branch `deps/update`. Each run rebuilds that branch from `main`
+and updates the open pull request instead of opening another, so there is at
+most one. A dependency whose patches no longer apply is held back and listed in
+the description; refresh the patch and move it with `make deps-update`. A fix
+pushed to `deps/update` by someone other than the bot stops the workflow from
+rebuilding the branch until it is merged or deleted.
 
-Pull requests opened with the workflow's own token start no build. To have them
-built and tested like any other, install a GitHub App on the repository with
-Contents and Pull requests read/write, and add its client ID and private key as
-the `DEPS_APP_CLIENT_ID` and `DEPS_APP_PRIVATE_KEY` repository secrets; the
-workflow then opens the pull requests as that app.
+The pull request is opened by the repository's dependency GitHub App, so it is
+built and tested like any other and can be approved: install the app on the
+repository with Contents and Pull requests read/write, and add its client ID and
+private key as the `DEPS_APP_CLIENT_ID` and `DEPS_APP_PRIVATE_KEY` repository
+secrets. Without them the workflow uses its own token, which can open the pull
+request only when the repository allows GitHub Actions to create pull requests
+(Settings, Actions, General), and GitHub starts no build for it.
 
 ## Changing upstream code
 

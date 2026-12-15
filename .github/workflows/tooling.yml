@@ -148,7 +148,10 @@ jobs:
       - name: Fetch and verify the pinned dependencies
         run: |
           python3 tools/deps.py fetch --group native --group opengl --group pacbrew --group test --group source
-          python3 tools/deps.py verify
+          # Only what was just fetched: the cache may restore other entries placed from
+          # an older deps.json (a restore-keys match), which would fail every pull request
+          # that moves one.
+          python3 tools/deps.py verify --group native --group opengl --group pacbrew --group test --group source
 
       # clang-tidy stays a local check (make lint / make tidy); it does not run here.
       - name: Lint source and metadata
