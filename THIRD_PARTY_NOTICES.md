@@ -75,7 +75,7 @@ the layout.
 | [harfbuzz](https://harfbuzz.github.io) | 15.2.0 | SHA-256 `e2ec49090744383c…` | MIT (Old MIT, COPYING) | Text shaping for the console's fonts (ui-kit/overrides/gfx/harfbuzz.cpp compiles its single file) |
 | [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl) | 1.0.4 | SHA-256 `503dd4b62b497b06…` | GPL-3.0-or-later; Mesa and the other parts it contains keep their licences | OpenGL the interface draws with (linked statically) |
 | [pacbrew](https://github.com/ps5-payload-dev/pacbrew-repo) | v0.41.1 | SHA-256 `e811bc2e4676c5bb…` | Each port keeps its own licence (THIRD_PARTY_NOTICES.md) | libcurl, OpenSSL and SQLite (PACBREW_PACKAGES, PACBREW_STATIC_ARCHIVES) |
-| [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui) | — | commit `86cbd2fa83af` | GPL-3.0-or-later | The interface kit; tools/prepare-ui-kit.sh stages the files ui-kit/kit-files.txt names, with ui-kit/overrides and ui-kit/patches laid over them |
+| [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui) | — | commit `fec8e771eccd` | GPL-3.0-or-later | The interface kit; tools/prepare-ui-kit.sh stages the files ui-kit/kit-files.txt names, with ui-kit/overrides and ui-kit/patches laid over them |
 | [ps5-lapy-bootstrap](https://github.com/BlackBearRevived/ps5-lapy-bootstrap) | — | commit `57fcc19b7f57` | MIT | The one-shot elevation helper the app carries |
 | [ps5log](https://github.com/mpereiraesaa/ps5-agc-gears) | `1ae1f9182abd` | SHA-256 `394af67d0f8b60b3…` | GPL-3.0-or-later | Logging header the Lapy helper is built with |
 | [miniz](https://github.com/richgel999/miniz) | 3.1.2 | commit `77d0dce86277` | MIT | ZIP reading in the self-update helper (third_party/self_update_helper) |
