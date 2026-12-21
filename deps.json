@@ -126,7 +126,7 @@
       "name": "ps5-homebrew-ui",
       "kind": "git",
       "url": "https://github.com/BlackBearRevived/ps5-homebrew-ui.git",
-      "commit": "86cbd2fa83af5ce02f6016563195d4b7a8858e6d",
+      "commit": "fec8e771eccd70f5087064b6e50b2f99d5ba2e0f",
       "path": ".deps/ui-kit/checkout",
       "sparse": [
         "/LICENSE",
